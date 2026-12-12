@@ -1303,7 +1303,8 @@ try {
       assert.equal(await fsp.readFile(target, 'utf8'), before)
       assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages, old)
       broken = false
-      await f.button('重新生成').emit('click')
+      const retryButtons = f.document.querySelectorAll('button').filter(button => button.textContent === '重新生成')
+      await retryButtons.at(-1).emit('click')
       for (let n = 0; n < 1000 && f.api.state.chat.busy; n++) await new Promise(resolve => setTimeout(resolve, 1))
       await f.settle()
       assert.equal(calls, 2)
@@ -1313,6 +1314,220 @@ try {
       assert.equal(f.api.state.chat.messages.at(-1).error, undefined)
       assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages.map(m => m.id), ['m1', 'm2', 'm3', 'm4'])
     }
+  })
+  await check('local clear during model generation stays empty after late SSE and reopen', async () => {
+    await store.addPaper(paper)
+    await store.writeChat(paper.id, { messages: [
+      { id: 'm1', role: 'user', content: 'Q1' }, { id: 'm2', role: 'assistant', content: 'RETIRED_A1' },
+    ] })
+    let entered, release, calls = 0
+    const ready = new Promise(resolve => { entered = resolve })
+    const gate = new Promise(resolve => { release = resolve })
+    const wires = [], prompts = []
+    const engine = createAi({ store, getServices: () => ({
+      agentDefaultModel: { currentSelection: () => ({ provider: 'fixture', model: 'chat' }) },
+      llm: { async *stream(options) {
+        prompts.push(JSON.stringify(options.messages))
+        if (++calls === 1) { entered(); await gate }
+        yield { type: 'text-delta', text: calls === 1 ? 'LATE_A' : 'NEW_A' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      } },
+    }) })
+    const f = await fixture('?embed=1', async (url, init = {}) => {
+      const args = init.body ? JSON.parse(init.body) : {}
+      if (url.endsWith('/api/health')) return response({ phase: 'p3', session: { available: false }, ai: { adhoc: true } })
+      if (url.endsWith('/api/chat.get')) return response(await annotationApi['chat.get'](args))
+      if (url.endsWith('/api/chat.clear')) return response(await annotationApi['chat.clear'](args))
+      if (url !== '/paper-workbench/ai/chat') return
+      const req = new EventEmitter(), res = new EventEmitter(), parts = []
+      req.complete = true; res.writeHead = () => {}; res.write = chunk => { parts.push(chunk); return true }; res.end = () => {}
+      await pipeSse(req, res, signal => engine.chat(args, { signal }))
+      wires.push(parts.join(''))
+      const bytes = new TextEncoder().encode(parts.join(''))
+      let offset = 0
+      return { ok: true, headers: { get: () => 'text/event-stream' }, body: { getReader: () => ({
+        read: async () => offset < bytes.length ? { done: false, value: bytes.subarray(offset, offset += 7) } : { done: true },
+      }) } }
+    })
+    const send = async text => {
+      const input = f.document.getElementById('chat-input')
+      input.value = text; await input.emit('input'); await f.button('发送').emit('click')
+    }
+    const wait = async () => {
+      for (let n = 0; n < 1000 && f.api.state.chat.busy; n++) await new Promise(resolve => setTimeout(resolve, 1))
+      await f.settle()
+      assert.equal(f.api.state.chat.busy, false)
+      assert.equal(f.api.state.chat.abort, null)
+    }
+    await f.open()
+    await send('LATE_Q')
+    try {
+      await ready
+      assert.match(prompts[0], /RETIRED_A1/)
+      assert.equal(f.api.state.chat.busy, true)
+      assert.ok(!f.button('清空').disabled)
+      await f.button('清空').emit('click')
+      assert.equal(f.api.state.chat.messages.length, 0)
+      assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages, [])
+    } finally { release() }
+    await wait()
+    assert.match(wires[0], /event: done\ndata: .*"historySaved":false/)
+    assert.match(wires[0], /event: end\ndata: .*"historySaved":false/)
+    assert.match(f.document.querySelector('.chat-error')?.textContent || '', /未保存/)
+    assert.deepEqual(JSON.parse(await fsp.readFile(store.paperFile(paper.id, 'chat.json'), 'utf8')).messages, [])
+    await f.open()
+    assert.equal(f.api.state.chat.messages.length, 0)
+    await send('NEW_Q')
+    await wait()
+    assert.doesNotMatch(prompts[1], /RETIRED_A1|LATE_A/)
+    assert.equal(f.api.state.chat.error, '')
+    assert.doesNotMatch(wires[1], /"historySaved":false/)
+    assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages.map(message => message.content), ['NEW_Q', 'NEW_A'])
+  })
+
+  await check('local regenerate replaces the selected branch through display, model, API, disk, and reopen', async () => {
+    await store.addPaper(paper)
+    await store.addPaper(other)
+    const original = [
+      { id: 'm1', role: 'user', content: 'Q1' },
+      { id: 'm2', role: 'assistant', content: 'OLD_A1' },
+      { id: 'm3', role: 'user', content: 'Q2' },
+      { id: 'm4', role: 'assistant', content: 'OLD_A2' },
+    ]
+    const neighbor = [{ id: 'm1', role: 'user', content: 'OTHER_Q' }, { id: 'm2', role: 'assistant', content: 'OTHER_A' }]
+    await store.writeChat(paper.id, { messages: original })
+    await store.writeChat(other.id, { messages: neighbor })
+    const modelInputs = []
+    let calls = 0
+    const engine = createAi({ store, getServices: () => ({
+      agentDefaultModel: { currentSelection: () => ({ provider: 'fixture', model: 'chat' }) },
+      llm: { async *stream(options) {
+        calls++
+        modelInputs.push(options.messages.map(message => message.content.map(part => part.text).join('')).join('\n'))
+        yield { type: 'text-delta', text: calls === 1 ? 'NEW_A1' : 'FOLLOWUP_A' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      } },
+    }) })
+    const f = await fixture('?embed=1', async (url, init = {}) => {
+      if (url.endsWith('/api/health')) return response({ phase: 'p3', session: { available: false }, ai: { adhoc: true } })
+      if (url.endsWith('/api/chat.get')) return response(await annotationApi['chat.get'](JSON.parse(init.body)))
+      if (url !== '/paper-workbench/ai/chat') return
+      const req = new EventEmitter(), res = new EventEmitter(), parts = []
+      req.complete = true
+      res.writeHead = () => {}
+      res.write = chunk => { parts.push(chunk); return true }
+      res.end = () => {}
+      await pipeSse(req, res, signal => engine.chat(JSON.parse(init.body), { signal }))
+      const bytes = new TextEncoder().encode(parts.join(''))
+      let offset = 0
+      return { ok: true, headers: { get: () => 'text/event-stream' }, body: { getReader: () => ({
+        read: async () => offset < bytes.length ? { done: false, value: bytes.subarray(offset, offset += 9) } : { done: true },
+      }) } }
+    })
+    const wait = async () => {
+      for (let n = 0; n < 1000 && f.api.state.chat.busy; n++) {
+        await new Promise(resolve => setTimeout(resolve, 1))
+        await f.settle()
+      }
+      assert.equal(f.api.state.chat.busy, false)
+      assert.equal(f.api.state.chat.abort, null)
+    }
+    await f.open(paper.id)
+    assert.deepEqual(f.api.state.chat.messages.map(message => message.id), ['m1', 'm2', 'm3', 'm4'])
+    await f.button('重新生成').emit('click')
+    await wait()
+    const request = f.requests.filter(item => item.url === '/paper-workbench/ai/chat').at(-1)
+    assert.equal(request.args.replaceFromId, 'm1')
+    assert.equal(request.args.expectedTailId, 'm4')
+    assert.equal(modelInputs.length, 1)
+    assert.doesNotMatch(modelInputs[0], /OLD_A1|OLD_A2|Q2/)
+    assert.deepEqual(f.api.state.chat.messages.map(message => message.content), ['Q1', 'NEW_A1'])
+    const active = await annotationApi['chat.get']({ id: paper.id })
+    assert.deepEqual(active.messages.map(message => [message.id, message.role, message.content]), [
+      ['m1', 'user', 'Q1'], ['m2', 'assistant', 'NEW_A1'],
+    ])
+    await f.open(paper.id)
+    assert.deepEqual(f.api.state.chat.messages.map(message => [message.id, message.content]), [['m1', 'Q1'], ['m2', 'NEW_A1']])
+    const input = f.document.getElementById('chat-input')
+    input.value = 'FOLLOWUP_Q'
+    await input.emit('input')
+    await f.button('发送').emit('click')
+    await wait()
+    assert.match(modelInputs[1], /NEW_A1/)
+    assert.doesNotMatch(modelInputs[1], /OLD_A1|OLD_A2/)
+    assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages.map(message => message.content), ['Q1', 'NEW_A1', 'FOLLOWUP_Q', 'FOLLOWUP_A'])
+    assert.deepEqual((await annotationApi['chat.get']({ id: other.id })).messages, neighbor)
+    assert.deepEqual((await store.readChat(paper.id)).messages.map(message => message.content), ['Q1', 'NEW_A1', 'FOLLOWUP_Q', 'FOLLOWUP_A'])
+  })
+  for (const fault of ['model', 'write']) await check('local regenerate keeps its branch identity and retries after ' + fault + ' failure', async () => {
+    await store.addPaper(paper)
+    const old = [{ id: 'm1', role: 'user', content: 'RETRY_Q' }, { id: 'm2', role: 'assistant', content: 'RETRY_OLD_A' }]
+    await store.writeChat(paper.id, { messages: old })
+    const target = store.paperFile(paper.id, 'chat.json')
+    const before = await fsp.readFile(target, 'utf8')
+    let calls = 0, broken = true
+    const prompts = []
+    const engine = createAi({ store, getServices: () => ({
+      agentDefaultModel: { currentSelection: () => ({ provider: 'fixture', model: 'chat' }) },
+      llm: { async *stream(options) {
+        calls++
+        prompts.push(options.messages.map(message => message.content.map(part => part.text).join('')).join('\n'))
+        if (broken && fault === 'model') {
+          yield { type: 'finish', reason: { kind: 'error', failure: { message: 'SYNTHETIC_MODEL_FAILURE' } } }
+          return
+        }
+        yield { type: 'text-delta', text: 'RETRY_NEW_A' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      } },
+    }) })
+    const f = await fixture('?embed=1', async (url, init = {}) => {
+      if (url.endsWith('/api/health')) return response({ phase: 'p3', session: { available: false }, ai: { adhoc: true } })
+      if (url.endsWith('/api/chat.get')) return response(await annotationApi['chat.get'](JSON.parse(init.body)))
+      if (url !== '/paper-workbench/ai/chat') return
+      const originalRename = fsp.rename
+      if (broken && fault === 'write') fsp.rename = async (from, to, ...args) => {
+        if (to === target) throw Object.assign(new Error('SYNTHETIC_CHAT_COMMIT_FAILURE'), { code: 'EACCES' })
+        return originalRename(from, to, ...args)
+      }
+      const req = new EventEmitter(), res = new EventEmitter(), parts = []
+      req.complete = true
+      res.writeHead = () => {}
+      res.write = chunk => { parts.push(chunk); return true }
+      res.end = () => {}
+      try { await pipeSse(req, res, signal => engine.chat(JSON.parse(init.body), { signal })) }
+      finally { fsp.rename = originalRename }
+      const bytes = new TextEncoder().encode(parts.join(''))
+      let offset = 0
+      return { ok: true, headers: { get: () => 'text/event-stream' }, body: { getReader: () => ({
+        read: async () => offset < bytes.length ? { done: false, value: bytes.subarray(offset, offset += 11) } : { done: true },
+      }) } }
+    })
+    const wait = async () => {
+      for (let n = 0; n < 1000 && f.api.state.chat.busy; n++) {
+        await new Promise(resolve => setTimeout(resolve, 1))
+        await f.settle()
+      }
+      assert.equal(f.api.state.chat.busy, false)
+    }
+    await f.open(paper.id)
+    await f.button('重新生成').emit('click')
+    await wait()
+    assert.equal(calls, 1)
+    assert.deepEqual(await fsp.readFile(target, 'utf8'), before)
+    assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages, old)
+    if (fault === 'model') assert.match(f.api.state.chat.messages.at(-1).error, /SYNTHETIC_MODEL_FAILURE/)
+    else assert.match(f.api.state.chat.error, /未保存/)
+    broken = false
+    await f.button('重新生成').emit('click')
+    await wait()
+    assert.equal(calls, 2)
+    assert.doesNotMatch(prompts[1], /RETRY_OLD_A/)
+    const request = f.requests.filter(item => item.url === '/paper-workbench/ai/chat')
+    assert.equal(request[0].args.replaceFromId, 'm1')
+    assert.equal(request[1].args.replaceFromId, 'm1')
+    assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages.map(message => [message.id, message.content]), [
+      ['m1', 'RETRY_Q'], ['m2', 'RETRY_NEW_A'],
+    ])
   })
   const { checkTrashPurgeUi } = await import('./fixtures/trash-purge-consistency.mjs')
   await checkTrashPurgeUi(check, fixture, store, annotationApi)

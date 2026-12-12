@@ -1867,7 +1867,7 @@ function chatContext(extra = {}) {
   }
 }
 
-async function sendChat(content, context = {}) {
+async function sendChat(content, context = {}, replaceBranch = null) {
   if (NATIVE_READER) return askNative(content, context)
   const text = String(content || '').trim()
   if (!text) return
@@ -1883,7 +1883,13 @@ async function sendChat(content, context = {}) {
     .filter((message) => message.role === 'user' || message.role === 'assistant')
     .map((message) => ({ role: message.role, content: message.content }))
   history.push({ role: 'user', content: text })
-  state.chat.messages.push({ role: 'user', content: text, context })
+  const userMessage = { role: 'user', content: text, context }
+  if (replaceBranch) {
+    userMessage.id = replaceBranch.replaceFromId
+    userMessage.replaceFromId = replaceBranch.replaceFromId
+    userMessage.expectedTailId = replaceBranch.expectedTailId
+  }
+  state.chat.messages.push(userMessage)
   const assistant = { role: 'assistant', content: '', model: '', streaming: true }
   state.chat.messages.push(assistant)
   state.chat.busy = true
@@ -1897,6 +1903,7 @@ async function sendChat(content, context = {}) {
     messages: history,
     context,
     scope: context.scope === 'paper' ? 'paper' : 'section',
+    ...(replaceBranch ? replaceBranch : {}),
   }
   const model = (state.aiConfig && state.aiConfig.chatModel) || null
   if (model && model.provider && model.model) body.model = model
@@ -1912,6 +1919,12 @@ async function sendChat(content, context = {}) {
         done(data) {
           if (data && typeof data.text === 'string') assistant.content = data.text
           assistant.model = (data && data.model) || ''
+          if (data && data.userMessageId) userMessage.id = data.userMessageId
+          if (data && data.assistantMessageId) assistant.id = data.assistantMessageId
+          if (replaceBranch && data?.userMessageId && data?.assistantMessageId && data?.historySaved !== false) {
+            delete userMessage.replaceFromId
+            delete userMessage.expectedTailId
+          }
           if (data?.historySaved === false && state.chat.abort === controller) {
             state.chat.error = '这次问答未保存。关闭页面前请复制回答。'
           }
@@ -2014,8 +2027,22 @@ async function regenerate(fromIndex) {
   }
   if (lastUser < 0) return
   const previous = messages[lastUser]
+  const replaceFromId = previous.replaceFromId || previous.id
+  let replaceBranch = null
+  if (replaceFromId) {
+    const currentTail = messages
+      .filter((message) => (message.role === 'user' || message.role === 'assistant') && message.id)
+      .at(-1)
+    const expectedTailId = previous.expectedTailId || (currentTail && currentTail.id)
+    if (!expectedTailId) {
+      state.chat.error = '无法确认当前对话历史，请重新打开后再生成。'
+      render()
+      return
+    }
+    replaceBranch = { replaceFromId, expectedTailId }
+  }
   state.chat.messages = messages.slice(0, lastUser)
-  sendChat(previous.content, previous.context || chatContext())
+  sendChat(previous.content, previous.context || chatContext(), replaceBranch)
 }
 
 function aiReadyHint() {
@@ -2339,6 +2366,7 @@ async function loadChat(id, seq) {
     const value = await rpc('chat.get', { id })
     if (stale()) return
     state.chat.messages = (value.messages || []).map((message) => ({
+      id: message.id,
       role: message.role,
       content: message.content,
       model: message.model || '',
