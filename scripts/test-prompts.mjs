@@ -5,6 +5,7 @@
  * 全程隔离在系统临时目录，不碰真实文献库，不依赖 DSH 宿主。
  * 运行：node scripts/test-prompts.mjs
  */
+import assert from 'node:assert/strict'
 import { promises as fsp } from 'node:fs'
 import { createHash } from 'node:crypto'
 import os from 'node:os'
@@ -387,6 +388,43 @@ async function main() {
     const resetAll = prompts.resetPromptsConfig(merged.config)
     eq(resetAll.preset, 'academic-default')
     eq(resetAll.glossary.length, 0)
+  })
+
+  await check('prompts.import：非法模板叶子拒绝写入，健康重试仍可导入', async () => {
+    const { createApi } = await import('../lib/index.js')
+    const api = createApi()
+    const original = await store.getConfig()
+    const saved = {
+      quick: { guide: '原来的导读：{{title}}' },
+      translate: { system: '保留兄弟模板' },
+      glossary: [{ source: 'LoRA', target: '低秩适配' }],
+    }
+    try {
+      await store.setConfig({ prompts: saved })
+      const before = await fsp.readFile(store.CONFIG_FILE)
+      const { bundle } = await api['prompts.export']({})
+      for (const mode of ['replace', 'merge']) {
+        for (const value of [17, null, false, {}, []]) {
+          const payload = structuredClone(bundle)
+          payload.prompts.quick.guide = value
+          await assert.rejects(api['prompts.import']({ payload, mode }), /quick\.guide 字段必须是字符串/)
+          ok((await fsp.readFile(store.CONFIG_FILE)).equals(before), `非法 ${mode} 导入改变了磁盘字节`)
+        }
+      }
+      const { bundle: unchanged } = await api['prompts.export']({})
+      eq(unchanged.prompts, bundle.prompts)
+      const payload = structuredClone(bundle)
+      payload.prompts.quick.guide = ''
+      const result = await api['prompts.import']({ payload, mode: 'replace' })
+      eq(result.config.quick.guide, '')
+      eq(result.config.translate.system, saved.translate.system)
+      eq(result.config.glossary, saved.glossary)
+      const { bundle: after } = await api['prompts.export']({})
+      eq(after.prompts, result.config)
+      eq(JSON.parse(await fsp.readFile(store.CONFIG_FILE, 'utf8')).prompts, result.config)
+    } finally {
+      await store.setConfig({ prompts: original.prompts })
+    }
   })
 
   // ---- 9. previewPrompt 全槽位覆盖
