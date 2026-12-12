@@ -2148,3 +2148,18 @@
 - **全量去重与记忆**：建单前全分页324记录=130业务Issue（55OPEN/75CLOSED，67 CLOSED+fixed-in-dev，0 needs-human）、194全状态PR、126评论；6开放PR中324→dev、其余5→main。两分支完整ledger/LESSONS四份原字节与固定快照相同，#78七项/#87/既有不复现项复核。B不同于#121/#122论文导入、#245局部reset草稿、#258迟到预览、#312预设词条、#131/#186读写故障、#323/PR324聊天分支；建单读回OPEN/bug，唯一新指纹。L-015 Seen4已晋升AGENTS，不重复提案。
 - **证据与边界**：根`C:/Users/15146/loop/dsh-paper-workbench/open171/{a,b}`，少量probe/result/report/阶段日志及dedupe/fresh/runtime原件；Leader另存scratch的a/b-check与final-review。Windows/Node24.20.0，合成隔离数据；未改业务源码/运行完整npm或CI。未验真DSH/浏览器视觉、原PDF/PyMuPDF排版/模型/OCR、真实用户库、外部DB、多宿主/热重载、其他OS/Node、物理断电/介质故障；主动进程退出不等于断电。
 - **日更与后续**：账本PR#319于2026-12-12T12:34:35Z合入，未满24h，只追加`agent/loop-memory`并普通push读回；不另提日更PR。Issue325进入常规Close队列，未接管Release854或323/PR324。
+
+<!-- loop-open:open-20261212T1730Z -->
+
+## Open172 · 2026-12-13 01:30 +08 · 双路无新增
+
+- **终态与基线**：A/B均为`NO_NEW_FINDING`、fingerprint=null；不登记空指纹、不建Issue。冻结`dev@7502a0943d39c483effcc6438dfb249ce16b048d`，tree `3788fe82bb00f235742bf111590564e1eee369a8`；17:46:14Z刷新dev未漂移。父事项900，贡献901/902均done。
+- **派发与身份**：专属open-a新chat `13d574d2-2421-435a-a85f-0322cab17fbd`、open-b新chat `bd2980e6-c037-49fe-a389-e351ca785057`，原生READY/done后正式question；Leader独立点读两路预检及正式turn_context，均codex / `xingchiapi/gpt-6.1-sol` / xhigh。按真实launch身份登记，最高6/6，无嵌套subagent或裸worker。两路原生done并精确释放各自guard；两个无agent巡检工作区自动附带的PS终端经screen核实仅提示符后正常关闭，恢复Leader守卫，保留工作区。
+- **源码一致性**：A工作区`open172-a-readonly`、B工作区`open172-b-inspect`均位于`C:/Users/15146/orca/workspaces/dsh-paper-workbench/`。各自执行前后265/265 tracked原始blob匹配固定tree；Leader再次独立逐文件重算265/265 Git SHA1，差异0，HEAD/tree一致、工作区及主仓tracked状态干净。
+- **A范围与结果**：原createApi→vault.upsert/vault.read→Obsidian/store，LF及BOM+CRLF各7组，正常保存、copyFile EIO、临时writeFile ENOSPC、目标rename EACCES、备份后/临时写后/发布后主动exit86。每组seed/act/cold/retry/final，70个业务进程，64次exit0与6次设计exit86。定向876 PASS/0 FAIL/0 SKIP/0 fixtureErrors（806业务断言+70退出检查）；原`node scripts/test-obsidian.mjs`另25 PASS/0 FAIL/exit0，不重复累计。
+- **A行为与边界**：发布前失败或退出保留旧权威卡片，发布后退出冷读新值，重试幂等；未知frontmatter、注释、正文、换行、备份前像、源PDF合成字节、邻卡与配置保全。copyFile失败发生在真正复制前，未覆盖部分覆盖旧备份；未检验临时文件自动清理、同进程故障排队恢复或跨进程并写。Markdown/JSON元信息路径，不扩称SQLite/JSON双引擎验证。源码lib/index.js:1900/1921/1922、lib/obsidian.js:458/485/489/493/494/503/537/563；命令`node C:/Users/15146/AppData/Local/Temp/open172-a-probe/probe.mjs run`。
+- **B范围与结果**：原完整app DOM/VM按钮→真实createApi→generateAcademicExport/store/doc/db，审稿/Rebuttal/Marp三模板，单份研读笔记与独立富标注、笔记/标注开关、预览/复制/下载逐字一致、MIME/文件名、模板迟到/切篇守卫、失败重试及源/邻篇保全。SQLite/JSON各独立暖/冷PID36 PASS，共144 PASS/0 FAIL/0 SKIP/0 fixtureErrors，四业务进程及wrapper exit0；原`node scripts/test-v2-ui.mjs`另31 PASS/0 FAIL/exit0。下载Blob/剪贴板接收端为平台夹具。
+- **B命令与去重**：`node C:/Users/15146/AppData/Local/Temp/open172-b-verify/prepare.mjs`（内部probe warm/cold）、`suite.mjs`、`dedupe.mjs`及`prepare.mjs verify`均exit0。源码assets/app/app.js:12366/12398、lib/index.js:2784、lib/explain.js:1834/2048/2074/2082/2085/2091，对照docs/guide.md:17与README.md:23。导出读取异常线索与#114/B根因/用户结果相同，不另报；#45共享catch、#291两类标注二选一、#233/B笔记等级、#160/B下载降级均排除，不以正常用例通过声称旧单已修。
+- **全状态去重与记忆**：末次131业务Issue=56 OPEN/75 CLOSED，其中67 CLOSED+fixed-in-dev、0 needs-human；6开放PR含#324→dev及5个dependabot→main。A另读194全状态PR和#87四评论；两分支完整ledger/LESSONS均读取，含#78七项/#87/#323/#325。A既有#22/PR24首次并发、#179跨来源同题、#238读失败建卡及Open166已测边界不重报；本轮无新根因或修复声明。L-015 Seen4已有晋升记录，具体严格读改写/partial规则保存在memory分支AGENTS，当前dev根文档已摘要化；本轮未重复创建晋升提案。
+- **日更与证据**：上次账本PR[#319](https://github.com/qianxi-00/dsh-paper-workbench/pull/319)于2026-12-12T12:34:35Z合入，不满24h，仅追加`agent/loop-memory`，不另提日更PR。轻量原件根`C:/Users/15146/loop/dsh-paper-workbench/open-172`，a/b-result.txt、a-result.json、model-audit.json、leader-review.json、final-facts.json；B机器可运行探针/原始结果在上述TEMP根，无封卷归档。没有接管Release854或#323/PR324。
+- **未测边界**：Windows/Node24.20.0、合成隔离数据、业务网络0；未测真实DSH/浏览器视觉/Obsidian/下载与剪贴板、用户文库、真实PDF抽取、模型/OCR、PG/MySQL、其他OS/Node、跨进程写互斥、物理权限/介质故障/断电或完整npm/CI。主动进程退出不等于物理断电。
