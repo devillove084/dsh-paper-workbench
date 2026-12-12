@@ -2163,3 +2163,22 @@
 - **全状态去重与记忆**：末次131业务Issue=56 OPEN/75 CLOSED，其中67 CLOSED+fixed-in-dev、0 needs-human；6开放PR含#324→dev及5个dependabot→main。A另读194全状态PR和#87四评论；两分支完整ledger/LESSONS均读取，含#78七项/#87/#323/#325。A既有#22/PR24首次并发、#179跨来源同题、#238读失败建卡及Open166已测边界不重报；本轮无新根因或修复声明。L-015 Seen4已有晋升记录，具体严格读改写/partial规则保存在memory分支AGENTS，当前dev根文档已摘要化；本轮未重复创建晋升提案。
 - **日更与证据**：上次账本PR[#319](https://github.com/qianxi-00/dsh-paper-workbench/pull/319)于2026-12-12T12:34:35Z合入，不满24h，仅追加`agent/loop-memory`，不另提日更PR。轻量原件根`C:/Users/15146/loop/dsh-paper-workbench/open-172`，a/b-result.txt、a-result.json、model-audit.json、leader-review.json、final-facts.json；B机器可运行探针/原始结果在上述TEMP根，无封卷归档。没有接管Release854或#323/PR324。
 - **未测边界**：Windows/Node24.20.0、合成隔离数据、业务网络0；未测真实DSH/浏览器视觉/Obsidian/下载与剪贴板、用户文库、真实PDF抽取、模型/OCR、PG/MySQL、其他OS/Node、跨进程写互斥、物理权限/介质故障/断电或完整npm/CI。主动进程退出不等于物理断电。
+
+
+<!-- loop-open:open-20261212T183038Z -->
+
+## Open173 · 2026-12-13 02:30 +08 · 英文目标自检误报
+
+| 指纹 (`fingerprint`) | 状态 | 关联 | 摘要与边界 | 更新日期 |
+| --- | --- | --- | --- | --- |
+| `review-static-english-left-flags-supported-english-target` | REPORTED | [#327](https://github.com/qianxi-00/dsh-paper-workbench/issues/327) | P2：English目标正常生成译文后，静态自检仍按ASCII比例报残留英文；错误结果在SQLite/JSON及独立进程中保存和重现。 | 2026-12-13 |
+
+- **基线与派发**：冻结 `dev@7502a0943d39c483effcc6438dfb249ce16b048d`，tree `3788fe82bb00f235742bf111590564e1eee369a8`；父事项905。专属open-a新chat `3d504b3b-172c-476b-ac94-5751fd0ae9b7` / 贡献906、open-b新chat `39821d7d-d764-4e20-8327-5d24571b4499` / 贡献907；两路READY且原生done后正式question，正式turn_context均codex / xingchiapi/gpt-6.1-sol / xhigh，无subagent/裸worker。登记峰值5/6，贡献均done且原生read=done，真实guard已释放；仅Leader继续建单/账本。
+- **A · NO_NEW_FINDING**：fingerprint=null。兼容会话附件写文件→提交chats.json的正常、读取EIO、文件部分写ENOSPC、登记部分写ENOSPC、rename EACCES、文件后退出、发布后退出7组；每组seed/act/cold/retry/final，35业务PID（33正常exit0、2设计exit86）。定向400P/0F/0S/0最终fixtureErrors（365业务断言+35退出检查），原test-conv另73P/0F/exit0；跨模块6个并发同名上传均保全。发布前失败冷读旧清单，发布后退出冷读完整新附件，普通重试成功，邻会话及既有文件原字节保全。
+- **A边界/证据**：未登记文件可在部分写/登记失败/发布前退出后保留，冷读不采纳，重试另名保存；不声明自动清理或跨文件原子性。源码index.js:3071/3080、paper-context.js:248、store.js:1521/1538/1641/1656/1665；命令 `node a/prepare.mjs`、`node a/probe.mjs run`、`node a/probe.mjs suite`、`node a/prepare.mjs --verify`。原专项初次因缺conversation-read-errors.mjs退出1，补固定blob后73P，首次63P不重复累计。#109读取失败、#280附件移除、#318旧列表选择、#301B整体范围及Open162容量已有登记，不重报。
+- **B · NEW_FINDING → #327**：原设置English保存→真实翻译入口合成模型生成两段英文target=en→重开→原“译文自检”按钮，均生成english-left/warn，“译文里英文占比过高，可能没有真正翻译”，提示2处可疑。review.get持久报告及独立PID重读/重检仍误报。完整未改app与原DOM/VM平台夹具→真实API/store/SQLite及JSON，仅模型transport合成；四进程均exit1代表检出缺陷。每引擎暖17P/2F、冷7P/2F，合计48P/8F/0S/0最终fixtureErrors；8红为同根的UI/持久观测。原test-review另30P/0F、test-prompts另12P/0F，均exit0。
+- **B根因/对照**：review.js:65按ASCII比例、108/109无条件english-left；439读trans后452仅向staticIssues传entries，未传目标语言。app.js:4943→9821/9833/9837、index.js:2634/2641为真实调用链；docs/v9-prompts-api.md:113/118明确支持en，122说明zh仅兼容键，guide.md:27公开设置。日文正常、中文下英文残留报2条且正常中文无误报，源doc/译文保全，自检模型调用0。先前切语言缓存观察符合v2复用契约，不报第二项；准备期protocol遗漏/过早读设置文档/旧合成目录/字段顺序夹具问题已修正并保留旧日志。
+- **B验收/范围**：英文正常译文UI/API/保存/冷重检不报english-left，保留中文残留及其他静态规则；明确已存译文语言与当前设置不同时的语义，覆盖别名、旧数据与static/both模式。区别#78/E旧入口缺失、#103/B切篇自检busy、#87标注串篇；#294仅夹具文本相关。未宣称实际修复或整模块验收。
+- **防重与身份**：最终2026-12-12T18:51:30Z全量131业务Issue（56OPEN/75CLOSED，67CLOSED+fixed-in-dev、0needs-human）、195全状态PR、126评论，含#78七项/#87及双支完整ledger/LESSONS；指纹与同根因无匹配。开放PR#324为聊天分支、#326为prod→main，另5个dependabot；v4首次dedupe=false，建唯一Issue327后再次dedupe=true保留既有entry（issue=null，不覆盖），以GitHub/本账本为关联真相。Leader独立重算A45/45、B50/50原始Git blob与冻结SHA一致、0差异；未代跑业务测试。
+- **日更/记忆**：最近日更PR#319于2026-12-12T12:34:35Z合入，未满24h，仅追加agent/loop-memory并普通push读回。L-015 Seen4已Graduated，当前dev根AGENTS含严格读取/partial规则，无重复晋升单；本轮不接管Release或#323开发/QA。
+- **轻量原件/未测**：根 `C:/Users/15146/loop/dsh-paper-workbench/open-173`，a/probe、result、verification及b/review-probe.mjs、run-review.mjs、fixture.mjs、review-result.json、review暖冷日志/JSON、source-check、dedupe-result、report.txt；Leader两份source verification、final-github/final-dedupe及issue原件。B命令 `node b/prepare.mjs`、`node b/run-review.mjs`（末次--skip-suites，原专项日志保留）。Windows/Node24.20.0、隔离合成数据；未验真实DSH/浏览器视觉与输入、HTTP附件上传、真实模型/OCR/用户库、物理权限/断电、跨进程并写、附件自动清理、PG/MySQL、其他OS/Node或完整npm/CI；主动exit86不等同断电。
