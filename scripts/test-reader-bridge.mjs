@@ -2096,6 +2096,24 @@ try {
       const { review } = await annotationApi['review.run']({ id: paper.id, mode: 'static' })
       assert.equal(review.stats.checked, 2)
       assert.deepEqual(review.issues.map(issue => [issue.key, issue.code]), [['hash-one', 'english-left']])
+      const detailed = await store.readTrans(paper.id, { includeEntryTargets: true })
+      assert.deepEqual(detailed.entryTargets, { 'hash-one': 'zh', 'hash-two': 'en' })
+      const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import { createApi } from './lib/index.js'
+        const api = createApi(), id = process.argv[1]
+        for (const mode of ['static', 'both']) {
+          const { review } = await api['review.run']({ id, mode, target: 'en' })
+          console.log(JSON.stringify(review.issues.map(issue => [issue.key, issue.code])))
+        }
+      `, paper.id], {
+        cwd: new URL('..', import.meta.url),
+        env: { ...childEnvironment({}), DSH_PAPER_WORKBENCH_DATA: dataRoot, PB_DB_ENGINE: process.env.PB_DB_ENGINE || '' },
+        encoding: 'utf8', windowsHide: true, timeout: 15000,
+      })
+      assert.equal(child.status, 0, child.stderr || '混合目标冷进程自检失败')
+      assert.deepEqual(child.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line)), [
+        [['hash-one', 'english-left']], [['hash-one', 'english-left']],
+      ])
     } finally {
       await store.setConfig({ ai: cfg.ai })
     }

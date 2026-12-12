@@ -9,6 +9,11 @@
 
 ## 活跃教训记录
 
+### L-I327：检查已存译文时，目标语言必须与被检查的段落来自同一快照
+- **Seen**：1（2026-12-13 #327 / PR #331；`lib/review.js`、`lib/store.js`、`lib/db.js`、`lib/db-backend.js`）
+- **现象**：英文目标的正常英文被无条件 ASCII 比例规则误报；只读整篇最新 target 又会让部分重译后的中文目标段落漏报。
+- **规避做法**：自检按需读取每段最终文本对应的目标语言，依次采用段落目标、已存快照目标及旧适配器显式参数；缺元信息保留旧规则，普通读取形状保持兼容。保留 empty、truncated、same-as-source、page-ref、dollar-odd、too-short，不能全局关闭残留检测。原 Issue 设置/翻译/按钮/API/保存报告/冷进程探针仅改导入路径复用：临时换回 dev 的 review.js 得到 48 PASS / 8 FAIL，恢复后 56 PASS / 0 FAIL，均无 fixtureErrors；模型仅替换传输。另用真实 SQLite/JSON 文件及 PG/MySQL loopback 协议服务覆盖混合目标的 static/both 与保存报告。DOM/VM、合成模型和协议服务不替代真实 DSH、在线模型或外部数据库验收。
+
 ### L-I325：导入校验必须先于有损归一化识别原始叶子类型
 - **Seen**：1（2026-12-13 #325；`lib/prompts.js`、`scripts/test-prompts.mjs`、`scripts/fixtures/prompt-import.mjs`）
 - **现象**：模板归一化把非字符串变为空串；导入只校验分组对象，完整替换会提示成功并清空原模板，merge 则静默保留旧值，掩盖非法包。

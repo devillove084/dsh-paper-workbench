@@ -189,6 +189,11 @@ async function testStaticRules() {
     eq(RULE_ISSUES.find((item) => item.key === 'k03').severity, 'error')
   })
 
+  await check('staticIssues：英文目标保留其余全部静态规则', async () => {
+    const expected = RULE_ISSUES.filter(issue => issue.code !== 'english-left')
+    eq(staticIssues(RULE_DOC, { target: 'English', entries: RULE_ENTRIES }), expected)
+  })
+
   await check('staticIssues：same-as-source（去空白后相同）', async () => {
     eq(codesOf(RULE_ISSUES, 'k04'), ['same-as-source'])
   })
