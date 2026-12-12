@@ -59,6 +59,25 @@ async function check(name, fn) {
   }
 }
 
+// 暂停实际磁盘读取的返回，精确制造旧快照迟到；不替换 store 或业务保存路径。
+async function withPausedChatRead(file, run) {
+  let release, entered, armed = true
+  const gate = new Promise(resolve => { release = resolve })
+  const ready = new Promise(resolve => { entered = resolve })
+  const original = fsp.readFile
+  fsp.readFile = async (target, ...args) => {
+    const bytes = await original(target, ...args)
+    if (target === file && armed) {
+      armed = false
+      entered()
+      await gate
+    }
+    return bytes
+  }
+  try { await run({ ready, release }) }
+  finally { release(); fsp.readFile = original }
+}
+
 // ---------------------------------------------------------------- 假数据 / 假服务
 
 function hashAt(seed) {
@@ -980,6 +999,83 @@ async function main() {
     }))
     eq(events.find(event => event.event === 'done').data.historySaved, false)
     eq((await store.readChat(id)).messages, newer, 'a write between snapshot comparison and commit must survive')
+  })
+
+  for (const rival of ['regenerate', 'append', 'clear']) await check('chat late ordinary append versus ' + rival + ' uses the current branch', async () => {
+    const id = 'chat-late-append-' + rival
+    const original = [{ id: 'm1', role: 'user', content: 'Q1' }, { id: 'm2', role: 'assistant', content: 'RETIRED_A1' }]
+    await store.addPaper({ id, title: id })
+    await store.writeChat(id, { messages: original })
+    const { createApi } = await import('../lib/index.js')
+    const api = createApi()
+    const engine = answer => ai.createAi({ store, ...fakeServices(fakeLlm(() => textChunks(answer))) })
+    let lateEvents, expected
+    await withPausedChatRead(store.paperFile(id, 'chat.json'), async ({ ready, release }) => {
+      const late = collect(engine('LATE_A').chat({ id, messages: [...original, { role: 'user', content: 'LATE_Q' }] }))
+      await ready
+      if (rival === 'clear') {
+        await api['chat.clear']({ id })
+      } else {
+        const first = await collect(engine('NEW_A').chat({ id,
+          messages: rival === 'regenerate' ? [{ role: 'user', content: 'Q1' }] : [...original, { role: 'user', content: 'NEW_Q' }],
+          ...(rival === 'regenerate' ? { replaceFromId: 'm1', expectedTailId: 'm2' } : {}),
+        }))
+        ok(first.find(event => event.event === 'done')?.data.historySaved !== false, 'the earlier commit must succeed')
+      }
+      expected = (await store.readChat(id)).messages
+      release()
+      lateEvents = await late
+    })
+    const disk = JSON.parse(await fsp.readFile(store.paperFile(id, 'chat.json'), 'utf8')).messages
+    if (rival === 'append') {
+      eq(disk.map(message => message.id), ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'], 'both concurrent appends must survive with distinct IDs')
+      eq(disk.map(message => message.content), ['Q1', 'RETIRED_A1', 'NEW_Q', 'NEW_A', 'LATE_Q', 'LATE_A'])
+      ok(lateEvents.find(event => event.event === 'done')?.data.historySaved !== false, 'concurrent ordinary append must be saved')
+    } else {
+      eq(disk, expected, 'a late append must not restore a retired branch or cleared messages')
+      eq(lateEvents.find(event => event.event === 'done')?.data.historySaved, false)
+      eq(lateEvents.at(-1).data.historySaved, false)
+    }
+    eq((await api['chat.get']({ id })).messages, disk, 'reopening through the real API must match disk')
+    const cold = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+      'const {createApi}=await import(process.argv[1]);console.log(JSON.stringify({pid:process.pid,...await createApi()["chat.get"]({id:process.argv[2]})}))',
+      new URL('../lib/index.js', import.meta.url).href, id], {
+      env: { ...childEnvironment({}), DSH_PAPER_WORKBENCH_DATA: process.env.DSH_PAPER_WORKBENCH_DATA, PYTHONUTF8: '1', PB_FORCE_SYNTH_SAMPLE: '1', PADDLE_OCR_TOKEN: '' },
+      encoding: 'utf8', windowsHide: true, timeout: 15000,
+    }))
+    ok(cold.pid !== process.pid, 'reopen must use an independent process')
+    eq(cold.messages, disk)
+    const llm = fakeLlm(() => textChunks('AFTER_A'))
+    await collect(ai.createAi({ store, ...fakeServices(llm) }).chat({ id, messages: [{ role: 'user', content: 'AFTER_Q' }] }))
+    const prompt = JSON.stringify(llm.calls[0].messages)
+    if (rival === 'append') ok(prompt.includes('NEW_A') && prompt.includes('LATE_A'), 'follow-up must include both saved rounds')
+    else ok(!prompt.includes('RETIRED_A1') && !prompt.includes('LATE_A'), 'follow-up must not reuse the retired branch or unsaved answer')
+    if (rival === 'regenerate') ok(prompt.includes('NEW_A'), 'follow-up must use the successful replacement')
+  })
+
+  await check('chat.get legacy cleanup cannot restore a stale branch', async () => {
+    const id = 'chat-legacy-cleanup-race'
+    const original = [
+      { id: 'm1', role: 'user', content: 'Q1' }, { id: 'm2', role: 'assistant', content: 'RETIRED_A1' },
+      { id: 'm3', role: 'user', content: '把这段原文翻译成中文：OLD_TEXT' }, { id: 'm4', role: 'assistant', content: '译文如下：OLD_TRANSLATION' },
+    ]
+    await store.addPaper({ id, title: id })
+    await store.writeChat(id, { messages: original })
+    const { createApi } = await import('../lib/index.js')
+    const api = createApi()
+    let reopened
+    await withPausedChatRead(store.paperFile(id, 'chat.json'), async ({ ready, release }) => {
+      const staleRead = api['chat.get']({ id })
+      await ready
+      const events = await collect(ai.createAi({ store, ...fakeServices(fakeLlm(() => textChunks('NEW_A'))) }).chat({
+        id, messages: [{ role: 'user', content: 'Q1' }], replaceFromId: 'm1', expectedTailId: 'm4',
+      }))
+      ok(events.find(event => event.event === 'done')?.data.historySaved !== false, 'regeneration must commit before cleanup resumes')
+      release()
+      reopened = await staleRead
+    })
+    eq(reopened.messages.map(message => message.content), ['Q1', 'NEW_A'])
+    eq((await store.readChat(id)).messages, reopened.messages, 'cleanup must transform current history inside the shared queue')
   })
 
   for (const fault of ['EIO', 'EACCES', 'parse', 'rename']) await check('chat：' + fault + ' 不覆盖历史，解除故障后延续旧 ID', async () => {
