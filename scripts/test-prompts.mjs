@@ -403,12 +403,28 @@ async function main() {
       await store.setConfig({ prompts: saved })
       const before = await fsp.readFile(store.CONFIG_FILE)
       const { bundle } = await api['prompts.export']({})
+      const fields = {
+        translate: ['system', 'rules', 'appendInstructions'],
+        title: ['system', 'rules', 'appendInstructions'],
+        review: ['system', 'rules', 'appendInstructions'],
+        classify: ['system', 'rules', 'appendInstructions'],
+        adhoc: ['system', 'userTemplate', 'appendInstructions'],
+        chat: ['system', 'appendInstructions'],
+        explain: ['general', 'formula', 'algorithm', 'experiment', 'concept', 'noteTemplate', 'appendInstructions'],
+        quick: ['guide', 'summarize', 'deepRead', 'explainSection', 'explainPage', 'askSelection', 'compare', 'syncCard'],
+      }
       for (const mode of ['replace', 'merge']) {
-        for (const value of [17, null, false, {}, []]) {
-          const payload = structuredClone(bundle)
-          payload.prompts.quick.guide = value
-          await assert.rejects(api['prompts.import']({ payload, mode }), /quick\.guide 字段必须是字符串/)
-          ok((await fsp.readFile(store.CONFIG_FILE)).equals(before), `非法 ${mode} 导入改变了磁盘字节`)
+        for (const [group, keys] of Object.entries(fields)) {
+          for (const key of keys) {
+            for (const value of [17, null, false, {}, []]) {
+              const payload = structuredClone(bundle)
+              payload.prompts[group][key] = value
+              // 合法兄弟变更也必须随整包拒绝，不能先局部写入。
+              payload.prompts.glossary = [{ source: 'changed', target: '不能保存' }]
+              await assert.rejects(api['prompts.import']({ payload, mode }), { message: `${group}.${key} 字段必须是字符串` })
+              ok((await fsp.readFile(store.CONFIG_FILE)).equals(before), `非法 ${mode} ${group}.${key} 导入改变了磁盘字节`)
+            }
+          }
         }
       }
       const { bundle: unchanged } = await api['prompts.export']({})
