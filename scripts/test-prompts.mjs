@@ -294,6 +294,30 @@ async function main() {
     ok(autoTermLine && autoTermLine.includes('SRAM') && !autoTermLine.includes('HBM'), '自动提取列表应剔除已被用户指定的 HBM')
   })
 
+  await check('术语表达到上限时保留用户词条，并保留仍有空间的预设词条', () => {
+    for (const preset of Object.keys(prompts.BUILTIN_PRESETS)) {
+      for (const count of [494, 495, 500]) {
+        const glossary = Array.from({ length: count }, (_, i) => ({ source: 'u' + i, target: '译' + i }))
+        const resolved = prompts.resolvePromptConfig({ preset, glossary })
+        const custom = new Set(resolved.glossary.filter((entry) => entry.origin === 'user').map((entry) => entry.source))
+        eq(custom.size, count, preset + ' 用户术语数量')
+        ok(glossary.every((entry) => custom.has(entry.source)), preset + ' 用户术语不得丢失')
+        const presetCount = prompts.BUILTIN_PRESETS[preset].defaults.glossary.length
+        eq(resolved.glossary.length, Math.min(500, count + presetCount))
+      }
+    }
+
+    const glossary = Array.from({ length: 500 }, (_, i) => ({ source: 'u' + i, target: '译' + i }))
+    glossary[0] = { source: 'KV cache', target: '用户指定译法' }
+    const config = { preset: 'cs-ai', glossary }
+    for (const slot of ['translate', 'title', 'review']) {
+      const preview = prompts.previewPrompt({ slot, config })
+      ok(preview.user.includes('KV cache -> 用户指定译法'), slot + ' 应保留同名覆盖')
+      ok(preview.user.includes('u499 -> 译499'), slot + ' 应保留最后一条用户术语')
+      eq(preview.warnings, [])
+    }
+  })
+
   // ---- 7. 多语言支持
 
   await check('多语言支持：zh / zh-TW / en / ja / 别名 / 自定义语言与长度上限', () => {
