@@ -1053,6 +1053,102 @@ async function main() {
     if (rival === 'regenerate') ok(prompt.includes('NEW_A'), 'follow-up must use the successful replacement')
   })
 
+  for (const scenario of [
+    { name: 'regenerate-first', rival: 'regenerate', from: 'm1' },
+    { name: 'regenerate-last', rival: 'regenerate', from: 'm3' },
+    { name: 'clear', rival: 'clear' },
+    { name: 'append', rival: 'append' },
+    { name: 'single-message-clear', rival: 'clear', single: true },
+    { name: 'empty-clear', rival: 'clear', empty: true },
+    { name: 'missing-clear', rival: 'clear', missing: true },
+    { name: 'empty-append', rival: 'append', empty: true },
+    { name: 'missing-append', rival: 'append', missing: true },
+    { name: 'clear-then-append', rival: 'clear-append', empty: true },
+    { name: 'stale-client', rival: 'append', staleClient: true },
+    { name: 'legacy-clear', rival: 'clear', legacy: true },
+    { name: 'legacy-append', rival: 'append', legacy: true },
+  ]) await check('chat model context stays on its generation branch: ' + scenario.name, async () => {
+    const id = 'chat-model-branch-' + scenario.name
+    const original = scenario.empty || scenario.missing ? [] : [
+      { id: 'm1', role: 'user', content: 'Q1' }, { id: 'm2', role: 'assistant', content: 'RETIRED_A1' },
+      { id: 'm3', role: 'user', content: 'Q2' }, { id: 'm4', role: 'assistant', content: 'RETIRED_A2' },
+    ]
+    await store.addPaper({ id, title: id })
+    if (!scenario.missing) await store.writeChat(id, { messages: original })
+    if (scenario.legacy) await fsp.writeFile(store.paperFile(id, 'chat.json'), JSON.stringify({ version: 1, messages: original }))
+    const { createApi } = await import('../lib/index.js')
+    const api = createApi()
+    let release, entered, modelInput
+    const gate = new Promise(resolve => { release = resolve })
+    const ready = new Promise(resolve => { entered = resolve })
+    const engine = ai.createAi({ store, ...fakeServices({ async *stream(options) {
+      modelInput = JSON.stringify(options.messages)
+      entered()
+      await gate
+      yield { type: 'text-delta', text: 'LATE_A' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    } }) })
+    const incoming = scenario.single ? [] : scenario.staleClient
+      ? [{ role: 'user', content: 'STALE_CLIENT_Q' }, { role: 'assistant', content: 'STALE_CLIENT_A' }] : original
+    const late = collect(engine.chat({ id, messages: [...incoming, { role: 'user', content: 'LATE_Q' }] }))
+    let expected
+    try {
+      await ready
+      if (original.length) ok(modelInput.includes('RETIRED_A1'), 'the real model must have received the persisted branch before the rival runs')
+      if (scenario.staleClient) ok(!modelInput.includes('STALE_CLIENT_A'), 'client history must not replace the persisted model context')
+      if (scenario.rival.startsWith('clear')) await api['chat.clear']({ id })
+      if (scenario.rival !== 'clear') {
+        const replacing = scenario.rival === 'regenerate'
+        const first = await collect(ai.createAi({ store, ...fakeServices(fakeLlm(() => textChunks('NEW_A'))) }).chat({
+          id, messages: [{ role: 'user', content: replacing ? (scenario.from === 'm1' ? 'Q1' : 'Q2') : 'NEW_Q' }],
+          ...(replacing ? { replaceFromId: scenario.from, expectedTailId: 'm4' } : {}),
+        }))
+        ok(first.find(event => event.event === 'done')?.data.historySaved !== false)
+      }
+      expected = (await store.readChat(id)).messages
+    } finally { release() }
+    const events = await late
+    const disk = JSON.parse(await fsp.readFile(store.paperFile(id, 'chat.json'), 'utf8')).messages
+    if (scenario.rival === 'append') {
+      eq(disk.map(message => message.content), [...expected.map(message => message.content), 'LATE_Q', 'LATE_A'])
+      eq(new Set(disk.map(message => message.id)).size, disk.length)
+      ok(events.find(event => event.event === 'done')?.data.historySaved !== false)
+    } else {
+      eq(disk, expected, 'a replaced or cleared generation branch must stay committed')
+      eq(events.find(event => event.event === 'done')?.data.historySaved, false)
+      eq(events.at(-1).data.historySaved, false)
+    }
+    eq((await api['chat.get']({ id })).messages, disk)
+    const cold = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+      'const {createApi}=await import(process.argv[1]);console.log(JSON.stringify({pid:process.pid,...await createApi()["chat.get"]({id:process.argv[2]})}))',
+      new URL('../lib/index.js', import.meta.url).href, id], {
+      env: { ...childEnvironment({}), DSH_PAPER_WORKBENCH_DATA: process.env.DSH_PAPER_WORKBENCH_DATA, PYTHONUTF8: '1', PB_FORCE_SYNTH_SAMPLE: '1', PADDLE_OCR_TOKEN: '' },
+      encoding: 'utf8', windowsHide: true, timeout: 15000,
+    }))
+    ok(cold.pid !== process.pid)
+    eq(cold.messages, disk)
+    const followup = fakeLlm(() => textChunks('FOLLOWUP_A'))
+    await collect(ai.createAi({ store, ...fakeServices(followup) }).chat({ id, question: 'FOLLOWUP_Q' }))
+    const followupInput = JSON.stringify(followup.calls[0].messages)
+    eq(followupInput.includes('LATE_A'), scenario.rival === 'append')
+    if (scenario.rival === 'clear' || scenario.from === 'm1') ok(!followupInput.includes('RETIRED_A'))
+  })
+
+  await check('chat ordinary append checks its generation branch inside the commit queue', async () => {
+    const id = 'chat-append-commit-branch'
+    const original = [{ id: 'm1', role: 'user', content: 'Q1' }, { id: 'm2', role: 'assistant', content: 'OLD_A' }]
+    await store.addPaper({ id, title: id })
+    await store.writeChat(id, { messages: original })
+    const racedStore = { ...store, async writeChat(target, value, options) {
+      await store.writeChat(target, { messages: [] })
+      return store.writeChat(target, value, options)
+    } }
+    const events = await collect(ai.createAi({ store: racedStore, ...fakeServices(fakeLlm(() => textChunks('LATE_A'))) }).chat({ id, question: 'LATE_Q' }))
+    eq(events.find(event => event.event === 'done')?.data.historySaved, false)
+    eq(events.at(-1).data.historySaved, false)
+    eq((await store.readChat(id)).messages, [])
+  })
+
   await check('chat.get legacy cleanup cannot restore a stale branch', async () => {
     const id = 'chat-legacy-cleanup-race'
     const original = [

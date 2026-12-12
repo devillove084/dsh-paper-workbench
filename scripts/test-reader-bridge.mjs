@@ -1315,6 +1315,76 @@ try {
       assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages.map(m => m.id), ['m1', 'm2', 'm3', 'm4'])
     }
   })
+  await check('local clear during model generation stays empty after late SSE and reopen', async () => {
+    await store.addPaper(paper)
+    await store.writeChat(paper.id, { messages: [
+      { id: 'm1', role: 'user', content: 'Q1' }, { id: 'm2', role: 'assistant', content: 'RETIRED_A1' },
+    ] })
+    let entered, release, calls = 0
+    const ready = new Promise(resolve => { entered = resolve })
+    const gate = new Promise(resolve => { release = resolve })
+    const wires = [], prompts = []
+    const engine = createAi({ store, getServices: () => ({
+      agentDefaultModel: { currentSelection: () => ({ provider: 'fixture', model: 'chat' }) },
+      llm: { async *stream(options) {
+        prompts.push(JSON.stringify(options.messages))
+        if (++calls === 1) { entered(); await gate }
+        yield { type: 'text-delta', text: calls === 1 ? 'LATE_A' : 'NEW_A' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      } },
+    }) })
+    const f = await fixture('?embed=1', async (url, init = {}) => {
+      const args = init.body ? JSON.parse(init.body) : {}
+      if (url.endsWith('/api/health')) return response({ phase: 'p3', session: { available: false }, ai: { adhoc: true } })
+      if (url.endsWith('/api/chat.get')) return response(await annotationApi['chat.get'](args))
+      if (url.endsWith('/api/chat.clear')) return response(await annotationApi['chat.clear'](args))
+      if (url !== '/paper-workbench/ai/chat') return
+      const req = new EventEmitter(), res = new EventEmitter(), parts = []
+      req.complete = true; res.writeHead = () => {}; res.write = chunk => { parts.push(chunk); return true }; res.end = () => {}
+      await pipeSse(req, res, signal => engine.chat(args, { signal }))
+      wires.push(parts.join(''))
+      const bytes = new TextEncoder().encode(parts.join(''))
+      let offset = 0
+      return { ok: true, headers: { get: () => 'text/event-stream' }, body: { getReader: () => ({
+        read: async () => offset < bytes.length ? { done: false, value: bytes.subarray(offset, offset += 7) } : { done: true },
+      }) } }
+    })
+    const send = async text => {
+      const input = f.document.getElementById('chat-input')
+      input.value = text; await input.emit('input'); await f.button('发送').emit('click')
+    }
+    const wait = async () => {
+      for (let n = 0; n < 1000 && f.api.state.chat.busy; n++) await new Promise(resolve => setTimeout(resolve, 1))
+      await f.settle()
+      assert.equal(f.api.state.chat.busy, false)
+      assert.equal(f.api.state.chat.abort, null)
+    }
+    await f.open()
+    await send('LATE_Q')
+    try {
+      await ready
+      assert.match(prompts[0], /RETIRED_A1/)
+      assert.equal(f.api.state.chat.busy, true)
+      assert.ok(!f.button('清空').disabled)
+      await f.button('清空').emit('click')
+      assert.equal(f.api.state.chat.messages.length, 0)
+      assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages, [])
+    } finally { release() }
+    await wait()
+    assert.match(wires[0], /event: done\ndata: .*"historySaved":false/)
+    assert.match(wires[0], /event: end\ndata: .*"historySaved":false/)
+    assert.match(f.document.querySelector('.chat-error')?.textContent || '', /未保存/)
+    assert.deepEqual(JSON.parse(await fsp.readFile(store.paperFile(paper.id, 'chat.json'), 'utf8')).messages, [])
+    await f.open()
+    assert.equal(f.api.state.chat.messages.length, 0)
+    await send('NEW_Q')
+    await wait()
+    assert.doesNotMatch(prompts[1], /RETIRED_A1|LATE_A/)
+    assert.equal(f.api.state.chat.error, '')
+    assert.doesNotMatch(wires[1], /"historySaved":false/)
+    assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages.map(message => message.content), ['NEW_Q', 'NEW_A'])
+  })
+
   await check('local regenerate replaces the selected branch through display, model, API, disk, and reopen', async () => {
     await store.addPaper(paper)
     await store.addPaper(other)
