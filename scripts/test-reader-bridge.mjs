@@ -2036,6 +2036,88 @@ try {
       assert.deepEqual(marked(f), expected, 'missing or ambiguous identity must not guess an instance')
     }
   })
+  await check('review button uses saved English target, preserving real residual-English warnings for Chinese', async () => {
+    const cfg = await store.getConfig()
+    const body = structuredClone(doc)
+    body.paragraphs[0].text = '第一段中文原文。'
+    body.paragraphs[1].text = '第二段中文原文。'
+    const entries = {
+      'hash-one': 'The first section describes the method and the assumptions used in the experiment.',
+      'hash-two': 'The second section explains the observed results and outlines several limitations.',
+    }
+    try {
+      await store.writeDoc(paper.id, body)
+      const japanese = { 'hash-one': '実験の方法と前提を説明します。', 'hash-two': '結果と限界を示します。' }
+      for (const [target, selection, savedEntries, expected] of [
+        ['en-GB', 'zh', entries, []], ['zh', 'en', entries, ['english-left', 'english-left']], ['ja', 'en', japanese, []],
+      ]) {
+        await store.setConfig({ ai: { ...cfg.ai, target: selection } })
+        await store.writeTrans(paper.id, { target, entries: savedEntries })
+        const before = await store.readTrans(paper.id)
+        const f = await fixture('?embed=1&native=1', async (url, init) => {
+          const args = init.body ? JSON.parse(init.body) : {}
+          if (String(url).endsWith('/doc.get')) return response({
+            doc: await store.readDoc(args.id), trans: await store.readTrans(args.id), annotations: [], studyNotes: [],
+          })
+          if (String(url).endsWith('/review.run')) return response(await annotationApi['review.run'](args))
+        })
+        await f.open(paper.id)
+        await f.button('译文自检').emit('click')
+        await f.settle()
+        const saved = (await annotationApi['review.get']({ id: paper.id })).review
+        assert.equal(saved.stats.checked, 2)
+        assert.deepEqual(saved.issues.map(issue => issue.code), expected)
+        assert.deepEqual(Array.from(f.api.state.review.issues, issue => issue.code), expected)
+        assert.match(f.toast.textContent, expected.length ? /2 处可疑/ : /自检通过/)
+        assert.deepEqual(await store.readTrans(paper.id), before)
+        const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+          import { createApi } from './lib/index.js'
+          const api = createApi()
+          const id = process.argv[1]
+          const { review: before } = await api['review.get']({ id })
+          const { review: after } = await api['review.run']({ id, mode: 'static' })
+          const codes = review => review.issues.map(issue => issue.code)
+          console.log(JSON.stringify({ before: codes(before), after: codes(after) }))
+        `, paper.id], {
+          cwd: new URL('..', import.meta.url),
+          env: { ...childEnvironment({}), DSH_PAPER_WORKBENCH_DATA: dataRoot, PB_DB_ENGINE: process.env.PB_DB_ENGINE || '' },
+          encoding: 'utf8', windowsHide: true, timeout: 15000,
+        })
+        assert.equal(child.status, 0, child.stderr || String(child.error || '冷进程自检失败'))
+        assert.deepEqual(JSON.parse(child.stdout), { before: expected, after: expected })
+      }
+
+      // A partial retranslation can leave rows in different languages.
+      await store.writeTrans(paper.id, { target: 'zh', entries: { 'hash-one': entries['hash-one'] } })
+      await store.mergeTrans(paper.id, { target: 'en', entries: { 'hash-two': entries['hash-two'] } })
+      const snapshot = await store.readTrans(paper.id)
+      assert.equal(snapshot.target, 'en')
+      assert.ok(!Object.hasOwn(snapshot, 'entryTargets'), 'ordinary reader adapters keep their existing shape')
+      const { review } = await annotationApi['review.run']({ id: paper.id, mode: 'static' })
+      assert.equal(review.stats.checked, 2)
+      assert.deepEqual(review.issues.map(issue => [issue.key, issue.code]), [['hash-one', 'english-left']])
+      const detailed = await store.readTrans(paper.id, { includeEntryTargets: true })
+      assert.deepEqual(detailed.entryTargets, { 'hash-one': 'zh', 'hash-two': 'en' })
+      const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import { createApi } from './lib/index.js'
+        const api = createApi(), id = process.argv[1]
+        for (const mode of ['static', 'both']) {
+          const { review } = await api['review.run']({ id, mode, target: 'en' })
+          console.log(JSON.stringify(review.issues.map(issue => [issue.key, issue.code])))
+        }
+      `, paper.id], {
+        cwd: new URL('..', import.meta.url),
+        env: { ...childEnvironment({}), DSH_PAPER_WORKBENCH_DATA: dataRoot, PB_DB_ENGINE: process.env.PB_DB_ENGINE || '' },
+        encoding: 'utf8', windowsHide: true, timeout: 15000,
+      })
+      assert.equal(child.status, 0, child.stderr || '混合目标冷进程自检失败')
+      assert.deepEqual(child.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line)), [
+        [['hash-one', 'english-left']], [['hash-one', 'english-left']],
+      ])
+    } finally {
+      await store.setConfig({ ai: cfg.ai })
+    }
+  })
   for (const navigation of ['switch', 'aba', 'reopen']) {
     for (const fail of [false, true]) {
       await check(`review ${navigation}/${fail ? 'failure' : 'success'} releases only its generation busy`, async () => {
