@@ -180,6 +180,8 @@ async function testStaticRules() {
     eq(staticIssues(doc, { target: 'zh', entries }, { target: 'en' }).filter(row => row.code === 'english-left').length, 2)
     eq(staticIssues(doc, entries).filter(row => row.code === 'english-left').length, 2)
     eq(staticIssues(doc, entries, { target: 'en-US' }).map(row => row.code), ['truncated'])
+    const mixed = { target: 'en', entries, entryTargets: { e1: 'zh', e2: 'en' } }
+    eq(staticIssues(doc, mixed).map(row => [row.key, row.code]), [['e1', 'english-left'], ['e2', 'truncated']])
   })
 
   await check('staticIssues：truncated（译文以中文逗号结尾）', async () => {

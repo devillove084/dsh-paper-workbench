@@ -2086,6 +2086,16 @@ try {
         assert.equal(child.status, 0, child.stderr || String(child.error || '冷进程自检失败'))
         assert.deepEqual(JSON.parse(child.stdout), { before: expected, after: expected })
       }
+
+      // A partial retranslation can leave rows in different languages.
+      await store.writeTrans(paper.id, { target: 'zh', entries: { 'hash-one': entries['hash-one'] } })
+      await store.mergeTrans(paper.id, { target: 'en', entries: { 'hash-two': entries['hash-two'] } })
+      const snapshot = await store.readTrans(paper.id)
+      assert.equal(snapshot.target, 'en')
+      assert.ok(!Object.hasOwn(snapshot, 'entryTargets'), 'ordinary reader adapters keep their existing shape')
+      const { review } = await annotationApi['review.run']({ id: paper.id, mode: 'static' })
+      assert.equal(review.stats.checked, 2)
+      assert.deepEqual(review.issues.map(issue => [issue.key, issue.code]), [['hash-one', 'english-left']])
     } finally {
       await store.setConfig({ ai: cfg.ai })
     }

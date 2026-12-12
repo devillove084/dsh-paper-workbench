@@ -117,7 +117,7 @@ export function createReview({store, getServices}) → { run(paperId, opts) }
 1. `doc = await store.readDoc(paperId)`（没有就抛 `还没有文档模型，先打开一次论文`）；
 2. `trans = await store.readTrans(paperId)`；只检查 `kind==='body'` 且已翻译的段落。使用译文快照的目标语言，
    不用后来的设置覆盖；旧适配器无语言元数据时才接受显式 `target`，两者都没有时静态规则沿用旧行为；
-3. 静态检查（`mode!=='llm'` 时必跑）：
+3. 静态检查（`mode!=='llm'` 时必跑）。若存储提供段落级目标语言，优先于整篇快照的语言：
    - `empty`：译文为空；
    - `english-left`：非英文目标下，译文里 ASCII 字母占非空白字符 > 55% 且长度 > 40；
    - `truncated`：译文以 `，` `、` `,` `and` `the` `of` 结尾；
