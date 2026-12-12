@@ -166,6 +166,22 @@ async function testStaticRules() {
     eq(RULE_ISSUES.find((item) => item.key === 'k02').severity, 'warn')
   })
 
+  await check('staticIssues：仅对实际英文目标跳过 english-left，保留同段的其他问题', async () => {
+    const doc = docOf([paragraph('e1', '第一段中文原文。'), paragraph('e2', '第二段中文原文。')])
+    const entries = entryMap({
+      e1: 'The revised experiment improves model accuracy by measuring additional examples.',
+      e2: 'The revised experiment improves model accuracy with additional observations,',
+    })
+    for (const target of ['en', 'en-GB', 'English']) {
+      eq(staticIssues(doc, { target, entries }, { target: 'zh' }).map(row => [row.key, row.code]), [
+        ['e2', 'truncated'],
+      ], target)
+    }
+    eq(staticIssues(doc, { target: 'zh', entries }, { target: 'en' }).filter(row => row.code === 'english-left').length, 2)
+    eq(staticIssues(doc, entries).filter(row => row.code === 'english-left').length, 2)
+    eq(staticIssues(doc, entries, { target: 'en-US' }).map(row => row.code), ['truncated'])
+  })
+
   await check('staticIssues：truncated（译文以中文逗号结尾）', async () => {
     eq(codesOf(RULE_ISSUES, 'k03'), ['truncated'])
     eq(RULE_ISSUES.find((item) => item.key === 'k03').severity, 'error')
@@ -325,6 +341,39 @@ async function testRun() {
     eq(llmIssue.key, 'k08')
     eq(llmIssue.message, '术语不一致')
     eq(llmIssue.suggest, '统一为提示微调')
+  })
+
+  await check('run：自检以保存的目标语言为准，只有旧适配器缺少语言时才用显式目标', async () => {
+    const doc = docOf([paragraph('e1', '第一段中文原文。'), paragraph('e2', '第二段中文原文。')])
+    const entries = entryMap({
+      e1: 'The first section presents the experimental setup using the published data.',
+      e2: 'The second section presents the quantitative results of the evaluation.',
+    })
+    for (const [trans, opts, issueCount] of [
+      [{ version: 1, target: 'en-US', entries }, { mode: 'static', target: 'zh' }, 0],
+      [{ version: 1, target: 'zh', entries }, { mode: 'static', target: 'en' }, 2],
+      [{ version: 1, entries }, { mode: 'static', target: 'en' }, 0],
+      [{ version: 1, entries }, { mode: 'static' }, 2],
+      [{ version: 1, target: 'en', entries }, { mode: 'both', target: 'ja' }, 0],
+    ]) {
+      const store = makeStore({ doc, trans })
+      store.getConfig = async () => ({ ai: { target: 'zh' } })
+      const llm = makeLlm('[]')
+      const reviewer = createReview({
+        store, getServices: () => ({ llm, agentDefaultModel: agentOf({ provider: 'mock', model: 'local-fixture' }) }),
+      })
+      const report = await reviewer.run('paper-english', opts)
+      eq(report.stats.checked, 2)
+      eq(report.issues.length, issueCount)
+      eq(store.writes[0].result, report)
+      if (opts.mode === 'both') {
+        eq(llm.calls.length, 1)
+        const expected = buildReviewPrompt([{ key: 'e1', source: doc.paragraphs[0].text, zh: entries.e1.zh }], { target: 'en' })
+        eq(llm.calls[0].system, expected.system)
+      } else {
+        eq(llm.calls.length, 0)
+      }
+    }
   })
 
   await check('run：mode=llm 跳过静态检查', async () => {

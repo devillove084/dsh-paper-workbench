@@ -106,19 +106,20 @@ export async function figurePath(id, index)   // 缓存到 papers/<id>/.figures/
 ## 3. `lib/review.js` — 翻译自检（review-dev）
 
 ```js
-export function staticIssues(doc, trans)      // (doc, entries) → [{key, code, severity:'warn'|'error', message}]
+export function staticIssues(doc, trans, { target } = {}) // (doc, entries[, opts]) → [{key, code, severity:'warn'|'error', message}]
 export function buildReviewPrompt(batch)      // batch [{key, source, zh}] → {system, user}
 export function parseReviewReply(text)        // → [{key, severity, issue, suggest}]；坏 JSON 返回 []
 export function createReview({store, getServices}) → { run(paperId, opts) }
 ```
 
-`run(paperId, {mode='both', limit=80, signal})`：
+`run(paperId, {mode='both', limit=80, signal, target})`：
 
 1. `doc = await store.readDoc(paperId)`（没有就抛 `还没有文档模型，先打开一次论文`）；
-2. `trans = await store.readTrans(paperId)`；只检查 `kind==='body'` 且已翻译的段落；
+2. `trans = await store.readTrans(paperId)`；只检查 `kind==='body'` 且已翻译的段落。使用译文快照的目标语言，
+   不用后来的设置覆盖；旧适配器无语言元数据时才接受显式 `target`，两者都没有时静态规则沿用旧行为；
 3. 静态检查（`mode!=='llm'` 时必跑）：
    - `empty`：译文为空；
-   - `english-left`：译文里 ASCII 字母占非空白字符 > 55% 且长度 > 40；
+   - `english-left`：非英文目标下，译文里 ASCII 字母占非空白字符 > 55% 且长度 > 40；
    - `truncated`：译文以 `，` `、` `,` `and` `the` `of` 结尾；
    - `same-as-source`：译文与原文去掉空白后相同；
    - `page-ref`：译文里出现 `p.\d+` / `第 \d+ 页` 这类页码残留；
@@ -199,7 +200,7 @@ Lead 会新增这些 RPC（供 SPA 用，队友无需实现）：
 | `search.doc {id, query, limit}` | 在 doc 模型段落里搜，返回 `{hits:[{key,sectionId,page,text,before,after}]}` |
 | `figures.list {id}` | 配图清单（含 caption/label/page） |
 | `GET /paper-workbench/figure?id&index` | 裁剪后的 PNG |
-| `review.run {id, mode}` / `review.get {id}` | 自检 |
+| `review.run {id, mode, target?}` / `review.get {id}` | 自检；`target` 仅在旧适配器未保存目标语言时使用 |
 | `logs.list {id, after}` / `logs.clear {id}` | 任务日志 |
 | `trash.list {}` / `trash.restore {name}` | 回收站 |
 | `GET /paper-workbench/session/follow?id` | 原生会话 SSE |
