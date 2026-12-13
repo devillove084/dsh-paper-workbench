@@ -2368,3 +2368,16 @@
 - **未测**：真实DSH/浏览器/HTTP/SSE、用户库/PDF/模型/OCR/Vault、PG/MySQL、跨进程并发/断电/其他OS；A合成PDF仅验归属不解析、宿主LLM仅正常响应替身，不推断线上发生率或用户真实损失。
 
 <!-- loop-v4-open:open-20261213T183051Z result:NEW_FINDING issue:354 -->
+
+
+## Open198 · 2026-12-13T19:30Z · dev@749819802792a59d0dccd2e9558e19de579c95de
+
+- **裁决**：A/B均`NO_NEW_FINDING`，fingerprint=null；新Issue=0，补写外部评论=0。本轮仅补充已测健康证据，不关闭或宣称修复既有Issue。
+- **基线与调度**：tree `ba4ca2ce86f7879256d6002fd7ca00d030146cfa`；Leader1030、A1031/B1032。A原生chat`74431e0c-a172-4bb9-a2c1-3a942c0b7ce2`、B`957cd9bd-3163-47ef-bd3b-6e82c8e3bc55`均新建，预检done/READY后正式question；正式turn_context均实核codex/xingchiapi/gpt-6.1-sol/xhigh，无嵌套代理，派发守卫峰值4/6。两贡献已done。收口guard曾遇其他轮新QA普通PS身份未明，原负责Leader核实空提示符后正常关闭终端、保留工作区，本轮在线重入3/6；未绕过守卫或操作其他轮claim/PR。
+- **A限定无新增**：公开`createApi()['db.import']`→backend/store/db；SQLite/JSON × merge/replace × 正常、第二篇写入失败、提交前失败、第二篇写入后exit86，16组48业务进程。受控底层EIO/rename EACCES/COMMIT前错误与进程退出后，暖读回滚、冷读旧值、后续邻篇日志不混入失败候选，健康重试与第三PID四类记录逐字段一致；正常merge/replace及邻篇隔离通过。定向572P/0F/0S/0最终fixtureErrors（524业务断言+48退出码检查；44×exit0、4×设计exit86），runner exit0；原`test-db-import.mjs`两引擎各53P/0F、exit0另列。定位index.js:3001、db-backend.js:1856/1885–1934、store.js:985、db.js:234–252/479–514。
+- **B限定无新增**：完整未改app“批量导入目录”→真实本机HTTP/createHandler/createApi/library.importDir→store/PyMuPDF。非递归/4层深度、500/501文件、同内容去重、移起点补导、Unicode与显式分类、隐藏目录/junction排除、取消/空输入、受控readdir EACCES与普通重试均符合范围披露及存储身份；第5层/max-depth、max-files/read-error及补导提示可见，补导后报告清除。暖态16P、独立冷读5P，共21检查组/0F/0S/0最终fixtureErrors，两个业务PID及runner exit0。冷读ID/分类/幂等、源PDF与邻篇meta原字节保全。app.js:2778/3310/8835、index.js:813/1540/1556/1567/1610/1621、store.js:621；docs/guide.md:19/21/23一致。
+- **全状态去重**：收口刷新354条记录=145业务Issue（64OPEN/81CLOSED，73CLOSED+fixed-in-dev、0needs-human）及209全状态PR，8open、135条Issue评论；两分支完整ledger/LESSONS、#78七项/#87及近邻正文评论核对。A区别#41/PR47候选提前发布、#121/#122形状预检、#196/PR283迁移身份、#337B逐段语言；B仅为#199/PR202同范围健康补证，保留#160/A copy提交失败与#78移动link问题；#350/PR353、#354不重报。无新候选，不创建空fingerprint去重记录。L-015 Seen4已晋升根AGENTS§4，无重复提案。
+- **原件与验证归属**：根`C:/Users/15146/loop/dsh-paper-workbench/open198`；A`a/{prepare.mjs,probe.mjs,review.mjs,REPORT.md,results.json,suite-result.json}`及必要日志，B`b/{prepare.mjs,probe.mjs,seed.py,harness.mjs,REPORT.md,result.json}`及暖冷日志。Leader独立raw Git blob重算A23/23、B87/87与固定树一致，见`leader-verification.json`，运行参数见`runtime-spec.json`；只审核原件，不代跑业务测试。A准备EISDIR/诊断接缝、B初轮15P/1F文案顺序断言、Leader初次误读after摘要字段均修正并披露，不计产品缺陷或累计最终覆盖；B新随机库完整重跑21P。两路业务公网fetch尝试0；没有打包封卷或清理目录。
+- **日更与边界**：PR351于2026-12-13T17:48:15Z合入dev，24h门槛为2026-12-14T17:48:15Z；本轮只追加`agent/loop-memory`账本。保留历史原始Buffer前缀，仅本文件变更，按旧blob SHA校验提交并远端原字节读回。A故障接缝、B DOM/VM/平台夹具与本机合成PDF不等同真实DSH/浏览器/OS选择器或真实故障；未测用户库/付费模型/OCR/Vault、PG/MySQL、物理断电/真实满盘/真实权限、跨进程并写、长路径/其他OS/Node、完整npm/CI。
+
+<!-- loop-v4-open:open-20261213T193052Z result:NO_NEW_FINDING issue:none -->
