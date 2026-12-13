@@ -38,5 +38,6 @@ jobs:
       - name: Clean old Actions records
         env:
           ACTIONS_TOKEN: ${{ github.token }}
+          RELEASE_TRUSTED_KEYS: ${{ vars.RELEASE_TRUSTED_KEYS }}
           DRY_RUN: ${{ inputs.dry_run || false }}
         run: node scripts/cleanup-actions.mjs

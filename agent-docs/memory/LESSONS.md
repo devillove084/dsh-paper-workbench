@@ -9,6 +9,12 @@
 
 ## 活跃教训记录
 
+### L-I329：动态运行标题不等于工作流身份，最新成功也不代表依赖已收口
+- **Seen**：1（2026-12-13 #329；`scripts/cleanup-actions.mjs`、`scripts/test-actions-retention.mjs`）
+- **现象**：Actions API 缺 `workflow_name`、`name` 为动态 operation marker，按 `Release` 字符串匹配漏掉 14 天保护；仅保留最新/最新成功会删除仍被候选引用的 QA、canary 和多次 probe。运行删除连带丢失原生产物，持久签名状态不能恢复这些历史。
+- **规避做法**：从权威 workflow path/ID 判定身份，读取全部候选与完整分页 event 资产，复用签名和链序列校验；只有验证 close 才解除候选依赖的额外保护。不可靠的身份、资产读取或签名结果保守保留并报告，绝不将读取失败当作空依赖。回归使用测试密钥和原生 REST 字段形状，覆盖精确期限、多候选/多 probe、伪 close、已 close 对照、截断清单与真实 main 的 dry-run 零 DELETE；不实际清远端历史，也不宣称恢复已删除来源。
+- **返工补充（同次任务，不累计 Seen）**：QA965 暴露异常分支只保 Release，漏保候选引用的 QA CI；同时把有效签名前缀与短页误当完整事件清单，缺尾 probe 被静默删除。无法验证或读取候选时依赖范围未知，只允许保留本次全部 run/artifact 并明确告警；可信候选还要保留 stable-intent 引用的独立 CI。共享资产校验对比 Release metadata 与全部分页的 ID/name/size、重复及连续序号；metadata 缺失或不一致拒绝发布控制器读取，清理器保守保留。写入事件后刷新 metadata，不能拿上传前的旧列表作判断。原 QA 93 行脚本保持原断言 RED→GREEN；新增回归同时保留普通清理及已验证 close 对照，避免只看最新成功或只测 Release 类型夹具。
+
 ### L-I312：共享术语容量必须先保全用户项，保存完整不代表模型收到完整
 - **Seen**：1（2026-12-13 #312；`lib/prompts.js`、`scripts/fixtures/glossary-cap.mjs`）
 - **现象**：预设先入 Map 后统一截取 500 项，虽支持同名覆盖，却会在上限处挤掉不同名用户项；设置、导出和冷读均完整，翻译请求仍少尾项。
