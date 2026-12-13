@@ -2252,3 +2252,15 @@
 - **边界与收口**：仅随机临时库和合成记录，未验真实DSH/浏览器/HTTP、用户库/PDF/模型/OCR、PG/MySQL、其他OS/Node、写入中终止/OS断电/多写进程。B高亮实际文件存储，不称数据库表；不推断线上发生率或真实用户损失。原始Buffer保全历史前缀，仅追加本段、普通非force push滚动分支并远端原字节核对；两贡献与本人精确guard收尾，不动其他轮锁/claim/会话。
 
 <!-- loop-v4-open:open-20261213T003042Z fingerprint:reader-page-highlight-mutation-stale-response-cross-paper issue:338 -->
+
+## Open180 · 2026-12-13T01:30Z · dev@31f2dbb292f6fd1a569b926dbab7afde9ce1f678
+
+- **固定基线与执行**：tree `f049354590bfc16e910c423fc143b86557c19037`；open-a 原生313ed750异常结束后新chat a8294082自动重试1成功，open-b原生0e14e068正常完成。两路正式回合均codex / xingchiapi/gpt-6.1-sol / xhigh，无嵌套agent或裸worker；派发guard通过，峰值登记5/6。
+- **唯一新单 [#341](https://github.com/qianxi-00/dsh-paper-workbench/issues/341)**：合并登记2项独立P2，未修复。A fingerprint=`pdf-response-close-leaves-source-stream-and-file-handle-open`；B fingerprint=`study-note-postcommit-list-error-reports-save-failure-retry-duplicates`；v4 dedupe两条duplicate=false、issue=341。
+- **A NEW_FINDING**：原apply注册的rawPdf→serveRaw中，两次GET/两次Range收到首块后停止，response已close/destroyed；原pipeFile未关联source销毁。无替换createReadStream、无源流/response保留引用的独立业务进程中，两次显式GC与约2–3秒/5–6秒检查均无法独占打开4个源文件（Win32 32）；业务进程正常退出后可打开。正常GET/Range/HEAD、邻篇及源字节保全通过。正式lifecycle 26P/8F/0S/0fixtureErrors、child/runner exit1，8红为4场景两个时点；原safety专项27P/0F exit0，分列，不累加前次22P/4F或旧native结果。
+- **B NEW_FINDING**：完整未改app新建研读笔记按钮→原handler/API/store→真实SQLite/JSON事务；upsert已完整提交后，一次studyNoteRows EIO/EACCES使UI统一报保存失败，未返回已提交身份。用户普通重试生成不同ID重复笔记，重新挂载与独立PID冷读均确认；正常保存、Unicode、提交前失败/重试、显式同ID、取消空正文与邻篇对照通过。定向62P/12F/0S/0最终fixtureErrors、四PID/runner exit1；原annotations专项18P/0F exit0。首轮重挂等待不足已修正重跑，不计业务失败；12红同一根因。
+- **去重与动态刷新**：137全状态业务Issue（58open/79closed，71 closed+fixed-in-dev，0 needs-human）、203全状态PR，dev与agent/loop-memory两支ledger/LESSONS全文件扫描并核对近邻；含#78七项/#87。A近邻#32/#333/#245/#280；B近邻#114B/#183/#203B/#243A/#292/#337/#338，入口/提交状态/结果/根因不同，评论未见覆盖。刷新后PR339已合并、PR340/334及271–275开放，无相同修复。两路互为独立根因。
+- **Leader独立核证**：两隔离worktree各268个raw Git blob与固定SHA完全一致、git status空；报告与原件一致。收口时origin/dev=9dc12fd5cded608ed84cb4745687827bd91128b9，涉及lib/server.js、lib/store.js、lib/db.js、lib/index.js、assets/app/app.js均无差异；研究继续使用原固定基线。
+- **验收与边界**：A需有界释放中断GET/Range源流，覆盖错误与幂等收尾且正常下载保全；B需区分提交与刷新状态并保留操作身份，覆盖两引擎单次/持续列表失败和刷新重试，允许有意另建同文。仅合成数据/回环与VM平台接缝；未测真实DSH/浏览器/生产宿主、其他OS/Node、长时资源累积、物理故障/断电、外部DB、多进程并写、真实PDF/模型/OCR/Vault、完整npm/CI；不声明无限期占用或数据丢失。
+- **精简原件与收口**：`C:/Users/15146/loop/dsh-paper-workbench/open-20261213T013042Z` 下a/lifecycle.mjs/lifecycle-result.json，b/probe.mjs/result.json/report.txt，leader-verification.json/leader-dedupe.json与created-issue.json；贡献961/962均Done。A可选批量临时清理被自动审批blocked by policy，未执行或改道删除，合成临时数据保留。未修改业务源码/版本/CHANGELOG，未启动发布。
+- **日更判断**：上次账本PR319 mergedAt=2026-12-12T12:34:35Z，距本轮不足24h，仅追加agent/loop-memory，不新建账本日更PR。Leader父事项959在远端字节读回与本轮全部guard释放后Done；其他活动角色槽位保全。
