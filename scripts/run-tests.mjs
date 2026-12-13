@@ -46,6 +46,7 @@ export const SUITES = {
     { id: 'scripts/test-db-import.mjs', runtime: 'node', args: ['scripts/test-db-import.mjs'] },
     { id: 'scripts/test-page-identity.mjs', runtime: 'node', args: ['scripts/test-page-identity.mjs'] },
     { id: 'scripts/test-net-proxy.mjs', runtime: 'node', args: ['scripts/test-net-proxy.mjs'] },
+    { id: 'scripts/test-pdf-download.mjs', runtime: 'node', args: ['scripts/test-pdf-download.mjs'] },
     { id: 'scripts/test-config-concurrency.mjs', runtime: 'node', args: ['scripts/test-config-concurrency.mjs'] },
     { id: 'scripts/test-settings-topics.mjs', runtime: 'node', args: ['scripts/test-settings-topics.mjs'] },
     { id: 'scripts/test-host-auth.mjs', runtime: 'node', args: ['scripts/test-host-auth.mjs'] },
