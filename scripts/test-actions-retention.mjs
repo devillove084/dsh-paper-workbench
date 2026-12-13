@@ -331,7 +331,7 @@ for (const mode of ['missing-tail', 'missing-middle', 'id', 'name', 'size', 'mis
         if (mode === 'missing-tail') result.pop();
         if (mode === 'missing-middle') result.splice(1, 1);
         if (mode === 'id') result[2].id++;
-        if (mode === 'name') result[2].name = result[2].name.replace(/a/g, 'b');
+        if (mode === 'name') result[2].name = result[2].name.replace('e-000003-', 'e-000004-');
         if (mode === 'size') result[2].size++;
         if (mode === 'unexpected-extra') result.push({ id: 9999, name: 'other', size: 1 });
         if (mode === 'duplicate-page') result.push(result[0]);
