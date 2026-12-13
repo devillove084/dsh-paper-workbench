@@ -161,6 +161,29 @@ if (!phase) {
         assert.deepEqual(Object.keys((await store.readTrans(c.id)).entries).sort(), c.keys.slice().sort())
         await moved(c, await idleRemove(c.id), 'done')
       })
+      await check('terminal callback drains before removal succeeds', async () => {
+        const c = await seed('terminal-callback'), held = deferred()
+        const originalStat = fs.stat
+        let intercepted = false, removal, settled = false, modelStarted = false
+        boundary = async () => { modelStarted = true }
+        fs.stat = async (file, ...args) => {
+          if (modelStarted && !intercepted && file === store.paperFile(c.id, 'meta.json') &&
+              (await api['translate.status']({ id: c.id })).job?.status === 'done') {
+            intercepted = true; await held.promise
+          }
+          return originalStat(file, ...args)
+        }
+        try {
+          c.jobId = (await api['translate.start']({ id: c.id })).job.id
+          await until(() => intercepted)
+          removal = otherApi['library.remove']({ id: c.id })
+          void removal.then(() => { settled = true }, () => { settled = true })
+          await new Promise(resolve => setTimeout(resolve, 20))
+          assert.equal(settled, false, 'terminal callback must finish before removal settles')
+          assert.equal(await exists(store.paperDir(c.id)), true)
+        } finally { held.resolve(); fs.stat = originalStat; boundary = async () => {} }
+        await moved(c, await removal, 'done')
+      })
       await check('pause, move, restore and exact scoped continuation', async () => {
         const c = await seed('paused'), entered = deferred()
         boundary = async signal => {
