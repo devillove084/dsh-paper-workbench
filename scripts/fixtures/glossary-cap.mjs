@@ -13,11 +13,11 @@ export async function checkGlossaryCapRequests(check, api, store, prompts, ai, r
   try {
     await api['prompts.set']({ config: siblings })
     for (const [preset, definition] of Object.entries(prompts.BUILTIN_PRESETS)) {
-      for (const count of [0, 494, 495, 500]) {
-        await check(`${preset}: ${count} saved users reach translate/title/review host requests and previews`, async () => {
+      for (const [count, override] of [[0, false], [494, false], [495, false], [500, false], [500, true]]) {
+        await check(`${preset}: ${count} saved users${override ? ' with same-name override' : ''} reach translate/title/review host requests and previews`, async () => {
           const glossary = rows(count)
           const presetRows = definition.defaults.glossary
-          if (count && presetRows.length) glossary[0] = { source: presetRows[0].source.toUpperCase(), target: '用户覆盖译名', note: '同名覆盖' }
+          if (override && presetRows.length) glossary[0] = { source: presetRows[0].source.toUpperCase(), target: '用户覆盖译名', note: '同名覆盖' }
           const saved = await api['prompts.set']({ patch: { preset, glossary } })
           assert.deepEqual(saved.config.glossary, glossary)
           for (const [group, fields] of Object.entries(siblings)) for (const [key, value] of Object.entries(fields)) assert.equal(saved.config[group][key], value)
@@ -27,7 +27,7 @@ export async function checkGlossaryCapRequests(check, api, store, prompts, ai, r
           const expected = [...remaining, ...glossary].map(row => `${row.source} -> ${row.target}${row.note ? `（${row.note}）` : ''}`).sort()
           const resolved = saved.resolved.glossary
           assert.ok(resolved.length <= 500)
-          const id = `glossary-${preset}-${count}`
+          const id = `glossary-${preset}-${count}${override ? '-override' : ''}`
           const section = { id: 's1', order: 0, title: '1 Method', level: 1, page: 1, hash: 'sectionhash' }
           const paragraph = { id: 'p1', order: 0, page: 1, section: 's1', kind: 'body', text: 'An ordinary synthetic method improves accuracy.', hash: 'bodyhash' }
           const doc = { version: 1, source: 'pdf-text', title: 'Synthetic glossary request', sections: [section], paragraphs: [paragraph] }
