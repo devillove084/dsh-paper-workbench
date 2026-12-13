@@ -2321,3 +2321,17 @@
 - **账本与日更**：证据根`~/loop/dsh-paper-workbench/open190`，精简报告A26行/B38行及必要原件附父997。最近日更PR319于2026-12-12T12:34:35Z合入，24h门槛2026-12-13T12:34:35Z；本轮收口尚未到，仅滚动账本。双支L-015 Seen4已晋升固定AGENTS §4，不重复提案。原始Buffer保全全部历史前缀，仅追加本段；只对agent/loop-memory普通非force push，远端读回逐字核对。收口精确释放本轮Leader/两路guard，不改其他轮claim/merge-lock或发布授权。
 
 <!-- loop-v4-open:open-20261213T113047Z result:NEW_FINDING issue:349 -->
+
+
+## Open192 — open-20261213T133000Z（2026-12-13 21:30 +08:00）
+
+- **终态：NEW_FINDING / NO_NEW_FINDING；唯一 P2 Issue [#350](https://github.com/qianxi-00/dsh-paper-workbench/issues/350)，仅登记尚未修复**。固定 dev `e84708a3404b989da45aa042cd4f8d43c1a87d3d`、tree `db69f453408b90118b9d089bd9aa54df3db83499`，CI `49099010021` success。fingerprint=`loop-v4-stale-lock-recovery-unlinks-replacement-lock`；B 为 null，不登记空指纹。
+- **调度与容量**：父事项1005，原Leader `4c0bb28e-a32f-42f7-b499-85914810292c`；A `195caa37-4987-41bd-9ca1-2a4fd7ed47cd` / 1007，B `3e590b35-4538-49ba-8393-f624d2b2bf11`。显式新chat launch codex / xingchiapi/gpt-6.1-sol / xhigh；缺turn_context工具，因此只声称已核对launch请求参数；无嵌套代理。dispatch守卫最高6/6。
+- **A复现与根因**：Windows / Node v24.20.0 隔离双进程屏障夹具并发回收死PID陈旧锁；两个真实claimIssue分别认领41/42，均返回成功，独立冷读仅保留41，丢失42，独立运行2/2重现。`scripts/loop/v4.mjs:126-148` 的withLock在:141-143按路径删除此前读取的陈旧锁，没有核对路径是否已被其他进程替换，导致两个写者同时进入临界区。顺序认领、活锁拒绝后顺序重试、单进程恢复均通过。
+- **A命令与证据**：`node C:/Users/15146/AppData/Local/Temp/open192-audit/loop-claim-race.mjs`；固定detached树运行 `node scripts/test-loop-v4.mjs` =130 PASS /0 FAIL /0 SKIP，exit0、237632.7786ms，原专项未覆盖双回收者。源码与测试工作树blob均匹配固定commit，工作区干净。屏障控制确定性文件时序，不能外推真实崩溃发生率。
+- **B限定无新增**：两支ledger/LESSONS及142业务Issue（72 CLOSED+fixed-in-dev）、0 needs-human、8开放PR及conversation/inline comments核对；文档与当前实现吻合。README npm@1.2.0方向因Open83既有“有意固定版本”判定排除，registry最新2.1.3不构成推翻判定的新证据。未跑真实DSH、浏览器、模型、OCR或PDF验收。
+- **最终去重**：原Leader核对所有Issue状态、近期fixed-in-dev、#78/#87及两支记忆，精确指纹、withLock、lock.json未找到同根登记；A核118条Issue评论，开放PR无新增评论/review thread。#22 Obsidian首次创建写路径、#134/#107清理守卫均不同根因；既有账本“活锁后顺序重试成功”不覆盖双进程陈旧锁回收。唯一Issue350创建于2026-12-13T14:34:34Z，v4首次duplicate=false。
+- **收尾恢复**：原Leader建单后Codex回合中断；Open193 Leader `78135909-37a9-41cb-a491-b63afa4ce433` 依据GitHub、原生会话完整终态与事项原件补完账本和日更PR，不重启巡检、不重复建单或代跑业务测试。A/B原生done且guard已释放；原Leader guard于2026-12-13T14:56Z附近精确释放，保留Open193与Close活动槽位。
+- **日更与边界**：上一日更PR319于2026-12-12T12:34:35Z合入，已超24h；本次更新agent/loop-memory后提一个汇总PR→dev。历史前缀按原始Buffer保全，普通非force push并远端逐字读回。未改产品代码、未修复Issue350、未跑全套npm或宿主验收；其他OS/文件系统及多进程真实崩溃频率未测。
+
+<!-- loop-v4-open:open-20261213T133000Z result:NEW_FINDING issue:350 -->

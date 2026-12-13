@@ -125,6 +125,20 @@ async function main() {
     eq(db.transAll('p-target').entries, { k: '' })
   })
 
+  await check('transAll 按段保留目标语言，关闭重开后与文本保持一致', () => {
+    db.transPut('p-mixed-review', { a: '中文目标内的英文', b: '旧中文' }, { target: 'zh' })
+    db.transPut('p-mixed-review', { b: 'English replacement', c: 'English paragraph' }, { target: 'en-GB' })
+    const ordinary = db.transAll('p-mixed-review')
+    ok(!Object.hasOwn(ordinary, 'entryTargets'), '普通读取保持兼容形状')
+    for (const reopen of [false, true]) {
+      if (reopen) db.closeDb()
+      const detailed = db.transAll('p-mixed-review', { includeEntryTargets: true })
+      eq(detailed.entries, { a: '中文目标内的英文', b: 'English replacement', c: 'English paragraph' })
+      eq(detailed.entryTargets, { a: 'zh', b: 'en-GB', c: 'en-GB' })
+      eq(db.transAll('p-mixed-review'), ordinary)
+    }
+  })
+
   await check('transDelete 只删指定 key，返回真正删掉的行数', () => {
     eq(db.transDelete('p-trans', ['h2']), 1)
     eq(db.transAll('p-trans').entries, { h1: '改过的译文' })

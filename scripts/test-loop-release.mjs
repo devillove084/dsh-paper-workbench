@@ -65,6 +65,7 @@ function nativeFixture({ durable = mature, now = end, trustedKeys = trust, mutat
     else if (route.startsWith('actions/runs/456/jobs?')) value = nativeList('jobs', checks.jobs.map(j => ({ ...j, head_sha: j.headSha })))
     else if (route.startsWith('git/ref/tags/v1.3.0-canary.1')) value = { ref: 'refs/tags/v1.3.0-canary.1', object: { type: 'commit', sha: prodSha } }
     else if (route.startsWith('releases?')) value = [stored]
+    else if (route === 'releases/77') value = { ...stored, assets: durable.events.map((event, i) => ({ id: i + 1, name: `e-${String(i + 1).padStart(6, '0')}-${rc.envelopeDigest(event)}.json`, size: Buffer.byteLength(JSON.stringify(event)) })) }
     else if (route.startsWith('releases/77/assets?')) value = durable.events.map((event, i) => ({ id: i + 1, name: `e-${String(i + 1).padStart(6, '0')}-${rc.envelopeDigest(event)}.json`, size: Buffer.byteLength(JSON.stringify(event)) }))
     else if (route.startsWith('releases/assets/')) value = durable.events[Number(route.split('/').at(-1)) - 1]
     else throw new Error(`Unexpected native fixture read ${route}`)
@@ -138,6 +139,8 @@ test('durable native history and runtime gate refuse truncation, signed forks, c
   const projection = client.verifyState(mature, 'stable')
   const truncated = { ...mature, events: mature.events.slice(0, -1) }
   assert.throws(() => client.verifyState(truncated, 'probe'), /durable/)
+  assert.throws(() => nativeFixture({ mutate: (route, value) => { if (route.startsWith('releases/77/assets?')) value.pop() } }).client.verifyState(mature, 'probe'), /incomplete.*inventory/)
+  assert.throws(() => nativeFixture({ mutate: (route, value) => { if (route === 'releases/77') value.name = 'changed' } }).client.verifyState(mature, 'probe'), /metadata identity/)
   const fork = structuredClone(mature)
   fork.events[fork.events.length - 1] = sign('probe', { ...fork.events.at(-1).payload, observedAt: end - 1 })
   assert.throws(() => client.verifyState(fork, 'probe'), /durable/)
