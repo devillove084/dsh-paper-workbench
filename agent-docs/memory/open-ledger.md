@@ -2277,3 +2277,17 @@
 - **收口方式**：原始Buffer保全账本全部历史字节，仅追加本段；只对agent/loop-memory普通非force push，远端读回逐字核对。两路原生chat均done并释放本轮各自guard；Leader最终释放自己的guard，不动其他轮claim、merge-lock或会话。
 
 <!-- loop-v4-open:open-20261213T033043Z result:NO_NEW_FINDING -->
+
+
+## Open188 · 2026-12-13T09:30Z · dev@a197713a4ad674edffcd49ef98f12db77d91666e
+
+- **终态：1 NEW_FINDING / 1 NO_NEW_FINDING，唯一 Issue [#346](https://github.com/qianxi-00/dsh-paper-workbench/issues/346)**。固定 tree `c78bc9fa8b4c733e7927c0e2cc8487becfec948d`；收口 dev 未漂移。fingerprint=`sse-write-false-continues-pulling-without-drain`，P2；仅登记未修复。
+- **角色与容量**：Leader `77bd9054-b407-42e0-aeb3-a9dbca4a35b5` / 父事项984；A首次 `9733b6b1-a051-47af-88fe-ec6880a4c599` / 986因上游safety check未交付，原生done后精确释放并新chat重试1 `65becf5b-c108-4c1a-bd70-7b7959175a88` / 987交卷；B `12578ffe-6a50-4ea0-8d6c-417a373dd6ab` / 985。均显式codex / xingchiapi/gpt-6.1-sol / xhigh，预检done+READY再投正式question；guard最高5/6。无裸worker/嵌套代理或needs-you。首次未完成线索不作为重试通过证据。
+- **A · NEW_FINDING**：原createHandler/pipeSse/createSessionBridge/normalizeFrame，经127.0.0.1真实HTTP `/paper-workbench/session/follow`；合成源128帧×8192B，客户端停读200ms再恢复或关闭。write=false后drain前仍拉取114帧，128帧全生产；响应队列峰值1,911,134B，约为16,384B高水位116.6倍，drain13次。正常对照峰值16,655B、drain127次、额外拉取0。恢复后128帧完整有序、唯一成功end；四组socket均0，abort与finally有界完成。只证实队列/上游流控，不推断崩溃、数据丢失或真实宿主发生率。
+- **A证据与计数**：lib/sse.js:85/88/89丢弃res.write返回值，:108/110/119继续next/send无drain等待；server.js:386/421/426与session.js:444/628/635，生产接线index.js:3255/3258/3263。本次streams.session为最小适配器，未动态跑完整createStreams。`node retry1-prepare.mjs` exit0；主`node retry1-run.mjs`原29P/5F/0S/0fixtureErrors、exit1，其中1红为finally采样过早，`--cleanup-only`有界等待补测9P/0F/exit0；有效主分类30P/4F，4红为两个暂停模式同根因，不称完整主重跑。合计源+SSE9,672,918B低于16MiB，保留原始及补测出处。
+- **B · NO_NEW_FINDING / fingerprint=null**：完整原app.js事件→原API/citations/store/doc→临时文库与Blob；题录导入无PDF后生成degraded=true/pdf.bytes=0标题文档，页面明确“找不到 PDF 文件”，元信息与两条引用保全。空输入、跳过、预览零写、Unicode分类、正式/重复及跨格式DOI去重正常。`node probe.mjs run` SQLite/JSON各暖24P+冷5P，共58P/0F，四业务进程及runner exit0、业务外网0。书目属于共用文件层，不称两套SQL表覆盖；与Open154/161/177健康对照重叠仅补边界，未宣告#222/#224/#235/#243/#250/#296等修复。
+- **夹具与未测**：B初扩展两引擎各22P/2F来自误要求合法降级文档为null与缺history.record，修正后重跑，旧日志保留不计产品失败。A/B均Windows/Node24.20.0、随机临时数据/合成事件或书目；未验真实DSH/浏览器/系统文件选择器/宿主鉴权、用户库/PDF、外置PG/MySQL、OCR/模型/Vault、长期停读/大规模负载/内存上限、多客户端或多进程/断电、其他OS/Node、完整npm/CI。
+- **Leader独立核证与去重**：A16个原始依赖Git blob及B47文件均与固定SHA一致、0差异，报告32/27行。建单前刷新139业务Issue=59OPEN/80CLOSED（72CLOSED+fixed-in-dev，0needs-human）、206PR/134评论；完整核对双支ledger/LESSONS、#78七项/#87，近邻#145旧UI订阅、#301/#323聊天历史、#333代理建连、#341PDF源句柄均非同根因；旧SSE检查明确未验真实HTTP背压。v4指纹首次duplicate=false并关联#346，空指纹不登记。Leader只审核原件/哈希，不代跑业务测试。
+- **账本与收口**：原件根`C:/Users/15146/loop/dsh-paper-workbench/open188`，a/report.txt、retry1-{prepare,run,probe}.mjs与原始/补测result.json，b/report.txt/probe.mjs/result.json及日志；关键原件附父事项984。两贡献985/987done且精确释放本路guard。最近日更PR319于2026-12-12T12:34:35Z合入，24h门槛2026-12-13T12:34:35Z尚未到，只追加agent/loop-memory。两支仅L-015 Seen4达晋升阈值，其严格JSON读改写及提交后partial/committed规则已在固定AGENTS §4，不重复提案。历史前缀按原始Buffer保全、普通非force push及远端读回后Leader释放本人guard，不改其他轮状态。
+
+<!-- loop-v4-open:open-20261213T093047Z result:NEW_FINDING issue:346 -->
