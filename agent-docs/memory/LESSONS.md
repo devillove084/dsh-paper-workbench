@@ -9,6 +9,11 @@
 
 ## 活跃教训记录
 
+### L-I329：动态运行标题不等于工作流身份，最新成功也不代表依赖已收口
+- **Seen**：1（2026-12-13 #329；`scripts/cleanup-actions.mjs`、`scripts/test-actions-retention.mjs`）
+- **现象**：Actions API 缺 `workflow_name`、`name` 为动态 operation marker，按 `Release` 字符串匹配漏掉 14 天保护；仅保留最新/最新成功会删除仍被候选引用的 QA、canary 和多次 probe。运行删除连带丢失原生产物，持久签名状态不能恢复这些历史。
+- **规避做法**：从权威 workflow path/ID 判定身份，读取全部候选与完整分页 event 资产，复用签名和链序列校验；只有验证 close 才解除候选依赖的额外保护。不可靠的身份、资产读取或签名结果保守保留并报告，绝不将读取失败当作空依赖。回归使用测试密钥和原生 REST 字段形状，覆盖精确期限、多候选/多 probe、伪 close、已 close 对照、截断清单与真实 main 的 dry-run 零 DELETE；不实际清远端历史，也不宣称恢复已删除来源。
+
 ### L-I312：共享术语容量必须先保全用户项，保存完整不代表模型收到完整
 - **Seen**：1（2026-12-13 #312；`lib/prompts.js`、`scripts/fixtures/glossary-cap.mjs`）
 - **现象**：预设先入 Map 后统一截取 500 项，虽支持同名覆盖，却会在上限处挤掉不同名用户项；设置、导出和冷读均完整，翻译请求仍少尾项。
