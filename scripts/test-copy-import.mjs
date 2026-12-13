@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { childEnvironment } from './loop/env.mjs'
+import { checkCopyRollback } from './fixtures/copy-rollback.mjs'
 
 const cold = process.argv[2] === '--cold'
 const interrupt = process.argv[2] === '--interrupt'
@@ -77,6 +78,7 @@ try {
     await api['library.importPath']({ path: a, storage: 'copy' })
     assert.fail('interruption boundary was not reached')
   } else {
+    await checkCopyRollback(check)
     await store.setConfig({ storage: 'copy', database: { driver: 'json' }, obsidian: { enabled: false } })
     const original = { copyFile: fs.copyFile, rename: fs.rename, writeFile: fs.writeFile, rm: fs.rm }
     for (const point of ['journal', 'copy', 'pdf', 'metadata', 'directory', 'index']) await check(`abrupt process exit after ${point}: first cold read recovers and retry completes`, async () => {
