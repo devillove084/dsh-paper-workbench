@@ -139,7 +139,23 @@ export function withLock(dir, fn) {
       let existing = null
       try { existing = JSON.parse(fs.readFileSync(lockPath, 'utf8')) } catch { existing = null }
       if (existing && !pidAlive(existing.pid)) {
-        try { fs.unlinkSync(lockPath) } catch { /* retry */ }
+        // Serialize recovery, then discard the stale observation. Another recoverer
+        // may already have replaced the file with a live owner's lock.
+        const recoveryPath = `${lockPath}.recovery`
+        try { fs.mkdirSync(recoveryPath) }
+        catch (error) {
+          if (error?.code === 'EEXIST') throw new Error('Loop state lock recovery in progress; retry after it completes')
+          throw error
+        }
+        try {
+          let current
+          try { current = JSON.parse(fs.readFileSync(lockPath, 'utf8')) }
+          catch (error) { if (error?.code !== 'ENOENT') throw error }
+          if (current) {
+            need(!pidAlive(current.pid), `Loop state locked by live PID ${current.pid}; retry after it exits`)
+            fs.unlinkSync(lockPath)
+          }
+        } finally { fs.rmdirSync(recoveryPath) }
         continue
       }
       throw new Error(`Loop state locked by live PID ${existing?.pid ?? 'unknown'}; retry after it exits`)
