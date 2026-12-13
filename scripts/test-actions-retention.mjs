@@ -53,6 +53,7 @@ assert.deepEqual(plan.keepCacheIds, ['82', '83']);
 assert.deepEqual(plan.deleteCacheIds, ['81']);
 
 const artifactSafety = planCleanup({
+  releaseCandidates: [],
   runs: [
     run(701, 1, 'CI', 'dev', '2025-01-01T00:00:00Z', 'in_progress', null),
     run(707, 1, 'CI', 'dev', '2025-01-01T00:00:00Z', 'queued', null),
@@ -210,8 +211,11 @@ await check('verified closed candidate releases old dependencies without affecti
   closed.add('stable-intent', intent, 1405, now - 3600000);
   closed.add('stable', { intentDigest: envelopeDigest(closed.state.events.at(-1)), registryIntegrity: integrity, businessDigest: 'c'.repeat(64), tagSha: sha, githubRelease: true, install: true, windowsSmoke: true }, 1405, now - 3600000);
   closed.add('close', { registryIntegrity: integrity, tagSha: sha, githubRelease: true, prodSha: sha, mainTree: tree, mainPrMerged: true }, 1406, now - 3600000);
-  const result = planCleanup({ ...pendingInput, runs: [...pendingInput.runs, ...[1400, 1401, 1402, 1403, 1404, 1405, 1406].map(id => native(id))], releaseCandidates: [candidateRecord(closed), candidateRecord(b)] });
+  const closedCI = { ...native(1409), workflow_id: 44, name: 'CI', path: '.github/workflows/ci.yml', head_branch: 'prod', event: 'push' };
+  const result = planCleanup({ ...pendingInput, runs: [...pendingInput.runs, ...[1400, 1401, 1402, 1403, 1404, 1405, 1406].map(id => native(id)), closedCI, { ...closedCI, id: '1701', created_at: '2026-12-12T00:00:00Z' }], artifacts: [...pendingInput.artifacts, { id: 21409, expired: true, workflow_run: { id: 1409 } }], releaseCandidates: [candidateRecord(closed), candidateRecord(b)] });
   assert.ok([1400, 1401, 1402, 1403, 1404, 1405, 1406].every(id => result.deleteRunIds.includes(String(id))));
+  assert.ok(result.deleteRunIds.includes('1409'));
+  assert.ok(result.deleteArtifactIds.includes('21409'));
   assert.ok([1200, 1201, 1202, 1203, 1204].every(id => result.keepRunIds.includes(String(id))));
 });
 
@@ -224,7 +228,7 @@ const pages = new Map([
     { ...native(1501, '2026-12-12T00:00:00Z'), workflow_id: 3, path: '.github/workflows/other.yml', name: 'Other' },
   ] }], ['/actions/artifacts', { artifacts: pendingInput.artifacts }],
   ['/actions/caches', { actions_caches: [] }], ['/pulls', []],
-  ['/releases', [{ ...a.release, body: JSON.stringify({ ...a.state, events: [] }), assets: [] }, { ...b.release, body: JSON.stringify({ ...b.state, events: [] }), assets: [] }]],
+  ['/releases', [{ ...a.release, body: JSON.stringify({ ...a.state, events: [] }), assets }, { ...b.release, body: JSON.stringify({ ...b.state, events: [] }), assets: b.state.events.map((event, i) => ({ id: 3000 + i, size: 1000, name: `e-${String(i + 1).padStart(6, '0')}-${envelopeDigest(event)}.json` })) }]],
   [`/releases/${a.release.id}/assets`, assets],
   [`/releases/${b.release.id}/assets`, b.state.events.map((event, i) => ({ id: 3000 + i, size: 1000, name: `e-${String(i + 1).padStart(6, '0')}-${envelopeDigest(event)}.json` }))],
   ...a.state.events.map((event, i) => [`/releases/assets/${2000 + i}`, event]),
@@ -281,6 +285,81 @@ await check('snapshot rejects truncated run inventory before planning deletes', 
     if (args[1].includes('/actions/runs?')) result.total_count = result.workflow_runs.length + 1;
     return result;
   }), /incomplete|count/i);
+});
+const qaCI = { ...native(1109), workflow_id: 44, path: '.github/workflows/ci.yml', name: 'CI', head_branch: 'prod', event: 'push' };
+const ciInput = { ...pendingInput, runs: [...pendingInput.runs, qaCI, { ...qaCI, id: '1701', created_at: '2026-12-12T00:00:00Z' }], artifacts: [...pendingInput.artifacts, { id: 21109, expired: true, workflow_run: { id: 1109 } }] };
+for (const mode of ['missing-keys', 'invalid-signature', 'missing-middle', 'unknown-origin', 'missing-inventory', 'unreadable']) {
+  await check(`uncertain ${mode} retains referenced CI, every probe and expired artifacts with warning`, () => {
+    const state = structuredClone(a.state);
+    if (mode === 'invalid-signature') state.events[0].signature = 'invalid';
+    if (mode === 'missing-middle') state.events.splice(1, 1);
+    if (mode === 'unknown-origin') state.candidate.issuer.runId = null;
+    const result = planCleanup({ ...ciInput, trustedKeys: mode === 'missing-keys' ? {} : trustedKeys, releaseCandidates: mode === 'missing-inventory' ? undefined : [{ release: a.release, state, ...(mode === 'unreadable' ? { error: 'unreadable asset' } : {}) }, candidateRecord(b)] });
+    assert.deepEqual(result.deleteRunIds, []);
+    assert.deepEqual(result.deleteArtifactIds, []);
+    assert.ok(result.keepRunIds.includes('1109'));
+    assert.ok(result.keepArtifactIds.includes('21109'));
+    assert.match(result.releaseRetentionWarnings.join('\n'), /dependency identities unknown.*all workflow runs and artifacts/i);
+  });
+}
+await check('trusted pending candidate retains CI and expired artifact while ordinary cleanup stays active', () => {
+  const result = planCleanup(ciInput);
+  assert.ok(result.keepRunIds.includes('1109'));
+  assert.ok(result.keepArtifactIds.includes('21109'));
+  assert.deepEqual(result.deleteRunIds, ['1099']);
+  assert.equal(result.releaseRetentionWarnings.filter(warning => warning.includes('1109')).length, 0);
+});
+await check('stable-intent checks retain a different native CI dependency', () => {
+  const pending = candidate(1800, '1.0.4');
+  const checks = { ...pending.checks, runId: 1899 };
+  pending.add('stable-intent', { operationId: digest({ candidateId: pending.state.candidate.payload.id, phase: 'stable' }), packageIntegrity: integrity, prodSha: sha, testedTree: tree, registryBefore: { formalAbsent: true, latest: '1.0.0' }, checks }, 1805, now - 3600000);
+  const result = planCleanup({ ...ciInput, releaseCandidates: [candidateRecord(pending)], runs: [...ciInput.runs, { ...qaCI, id: '1899' }], artifacts: [{ id: 21899, expired: true, workflow_run: { id: 1899 } }] });
+  assert.ok(result.keepRunIds.includes('1899'));
+  assert.ok(result.keepArtifactIds.includes('21899'));
+});
+for (const mode of ['missing-tail', 'missing-middle', 'id', 'name', 'size', 'missing-metadata', 'duplicate-metadata', 'unexpected-extra', 'duplicate-page']) {
+  await check(`snapshot ${mode} inventory cannot authorize any run or artifact deletion`, async () => {
+    const before = await cleaner.snapshot('fixture-token', async (...args) => {
+      const result = await request(...args);
+      if (args[1].includes('/actions/runs?')) result.workflow_runs.push(qaCI, { ...qaCI, id: '1701', created_at: '2026-12-12T00:00:00Z' });
+      if (args[1].includes('/actions/artifacts?')) result.artifacts.push({ id: 21109, expired: true, workflow_run: { id: 1109 } });
+      if (args[1].includes('/releases?')) {
+        if (mode === 'missing-metadata') delete result[0].assets;
+        if (mode === 'duplicate-metadata') result[0].assets.push(result[0].assets[0]);
+      }
+      if (args[1].includes('/releases/1100/assets?')) {
+        if (mode === 'missing-tail') result.pop();
+        if (mode === 'missing-middle') result.splice(1, 1);
+        if (mode === 'id') result[2].id++;
+        if (mode === 'name') result[2].name = result[2].name.replace(/a/g, 'b');
+        if (mode === 'size') result[2].size++;
+        if (mode === 'unexpected-extra') result.push({ id: 9999, name: 'other', size: 1 });
+        if (mode === 'duplicate-page') result.push(result[0]);
+      }
+      return result;
+    });
+    const result = planCleanup({ ...before, now, trustedKeys });
+    assert.deepEqual(result.deleteRunIds, []);
+    assert.deepEqual(result.deleteArtifactIds, []);
+    assert.match(result.releaseRetentionWarnings.join('\n'), /inventory|metadata/i);
+  });
+}
+for (const length of [97, 100]) await check(`complete asset inventory with ${length + assets.length} assets validates all pages and identities`, async () => {
+  const filler = Array.from({ length }, (_, i) => ({ id: 9000 + i, name: `other-${i}`, size: 1 }));
+  const visited = [];
+  const before = await cleaner.snapshot('fixture-token', async (...args) => {
+    const result = await request(...args);
+    if (args[1].includes('/releases?')) result[0].assets = [...filler, ...assets];
+    if (args[1].includes('/releases/1100/assets?')) {
+      const page = Number(new URL(`https://api.github.com${args[1]}`).searchParams.get('page'));
+      visited.push(page);
+      return [...filler, ...assets].slice((page - 1) * 100, page * 100);
+    }
+    return result;
+  });
+  assert.deepEqual(visited, [1, 2]);
+  assert.equal(before.releaseCandidates[0].state.events.length, 3);
+  assert.ok(planCleanup({ ...before, now, trustedKeys }).deleteRunIds.includes('1500'));
 });
 await check('dry-run executes snapshot and plans ordinary deletions with zero DELETE requests', async () => {
   const publicKeys = Object.fromEntries(Object.entries(trustedKeys).map(([id, key]) => [id, { ...key, publicKey: key.publicKey.export({ type: 'spki', format: 'pem' }) }]));

@@ -1,6 +1,6 @@
 import { appendFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { WORKFLOW, envelopeDigest, validateReleaseEnvelope } from './release-candidate.mjs';
+import { WORKFLOW, envelopeDigest, validateEvidenceAssetInventory, validateReleaseEnvelope } from './release-candidate.mjs';
 
 const REPOSITORY = 'qianxi-00/dsh-paper-workbench';
 const CORE_BRANCHES = new Set(['dev', 'test', 'prod', 'main']);
@@ -49,7 +49,7 @@ export function planCleanup({ runs, artifacts, caches, openPullBranches, publish
   const unknownRelease = (run) => !releaseWorkflow && !run.path && ((run.workflow_name ?? run.name) === 'Release' || run.name?.startsWith('orca-release/v1:'));
   const protect = (run) => { const id = requireId(run, 'Workflow run'); keepRuns.add(id); protectedReleaseRuns.add(id); };
   let uncertain = !Array.isArray(releaseCandidates);
-  if (uncertain) releaseRetentionWarnings.push('Candidate inventory unavailable; Release runs and artifacts kept conservatively.');
+  if (uncertain) releaseRetentionWarnings.push('Candidate inventory unavailable; dependency identities unknown; all workflow runs and artifacts kept conservatively.');
   for (const record of releaseCandidates ?? []) {
     try {
       if (record.error) throw new Error(record.error);
@@ -58,7 +58,7 @@ export function planCleanup({ runs, artifacts, caches, openPullBranches, publish
       if (release.draft !== true || release.prerelease !== true || release.name !== `orca-rc:${p?.id}` || release.tag_name !== `v${p?.canaryVersion}`) throw new Error('candidate storage identity mismatch');
       const projection = validateReleaseEnvelope(state, { repo: REPOSITORY, prodSha: p.prodSha, testedTree: p.testedTree, checks: p.qaEvidence?.payload?.checks, trustedKeys, now: nowMs, phase: 'probe' });
       if (projection.closeReady) continue;
-      const ids = new Set([state.candidate.issuer.runId, p.qaEvidence.issuer.runId, p.qaEvidence.payload.checks.runId, ...state.events.map(event => event.issuer.runId)].map(String));
+      const ids = new Set([state.candidate.issuer.runId, p.qaEvidence.issuer.runId, p.qaEvidence.payload.checks.runId, ...state.events.flatMap(event => [event.issuer.runId, ...(event.payload.checks ? [event.payload.checks.runId] : [])])].map(String));
       for (const id of ids) {
         const run = runs.find(item => String(item.id) === id);
         if (run) protect(run);
@@ -66,7 +66,7 @@ export function planCleanup({ runs, artifacts, caches, openPullBranches, publish
       }
     } catch (error) {
       uncertain = true;
-      releaseRetentionWarnings.push(`Candidate ${record.release?.tag_name ?? '(unknown)'} evidence unavailable or unverified: ${error.message}; Release runs and artifacts kept conservatively.`);
+      releaseRetentionWarnings.push(`Candidate ${record?.release?.tag_name ?? '(unknown)'} evidence unavailable or unverified: ${error.message}; dependency identities unknown; all workflow runs and artifacts kept conservatively.`);
     }
   }
   const completedRuns = runs.filter((run) => run.status === 'completed');
@@ -80,7 +80,9 @@ export function planCleanup({ runs, artifacts, caches, openPullBranches, publish
       throw new Error(`Workflow run ${id} has an invalid creation time; refusing to build a deletion plan.`);
     }
     if (run.status !== 'completed') keepRuns.add(id);
-    if ((uncertain && isRelease(run)) || unknownRelease(run)) protect(run);
+    // Unverified or unread evidence cannot bound dependencies to one workflow:
+    // QA/stable CI and unseen event issuers may refer to any run in this snapshot.
+    if (uncertain || unknownRelease(run)) protect(run);
   }
   if (runs.some(unknownRelease)) releaseRetentionWarnings.push('Release workflow identity unavailable; matching records kept conservatively.');
   for (const run of groupBy(completedRuns, (item) => item.workflow_id).values()) {
@@ -247,16 +249,15 @@ export async function snapshot(token, request = githubRequest) {
       const state = JSON.parse(release.body);
       if (state.events?.length !== 0) throw new Error('candidate base is not immutable');
       const assets = await listAll(token, `/repos/${REPOSITORY}/releases/${release.id}/assets`, 'assets', request);
-      for (const asset of assets.filter(item => item.name?.startsWith('e-')).sort((a, b) => a.name.localeCompare(b.name))) {
-        if (!/^e-\d{6}-[a-f0-9]{64}\.json$/.test(asset.name) || asset.size > 1024 * 1024) throw new Error('unknown evidence asset');
+      for (const asset of validateEvidenceAssetInventory(release, assets)) {
         const event = await request(token, `/repos/${REPOSITORY}/releases/assets/${requireId(asset, 'Release asset')}`, 'GET', 'application/octet-stream');
         if (asset.name !== `e-${String(event.payload?.sequence).padStart(6, '0')}-${envelopeDigest(event)}.json`) throw new Error('evidence asset identity mismatch');
         state.events.push(event);
       }
       releaseCandidates.push({ release, state });
-    } catch {
+    } catch (error) {
       // A read/parse failure must never become an empty, apparently closed candidate.
-      releaseCandidates.push({ release, error: 'Candidate base or complete evidence assets could not be read.' });
+      releaseCandidates.push({ release, error: `Candidate base or complete evidence assets could not be read: ${error.message}` });
     }
   }
   return {
