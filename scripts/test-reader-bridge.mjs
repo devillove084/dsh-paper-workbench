@@ -137,7 +137,7 @@ async function fixture(search = '?embed=1&native=1', transport = async () => und
   vm.runInContext(source, context, { filename: 'assets/app/app.js' })
   const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); assert.deepEqual(errors, [], 'application boot should succeed') }
   await settle()
-  return { window, document, app, toast, messages, requests, observers, downloads, values, timers, media, api: window.__pb, settle,
+  return { context, window, document, app, toast, messages, requests, observers, downloads, values, timers, media, api: window.__pb, settle,
     session() { return JSON.parse(JSON.stringify(vm.runInContext('loadSession()', context))) },
     dispose() { for (const timer of timers.values()) clearTimeout(timer.native); timers.clear() },
     async flushSave() { for (const [id, timer] of [...timers]) if (timer.ms === 400) { clearTimeout(timer.native); timers.delete(id); timer.fn() } await settle() },
@@ -2316,7 +2316,7 @@ try {
       await f.button('导出 Markdown').emit('click'); await f.settle()
       assert.equal(f.downloads.length, 1)
       assert.match(await f.downloads[0].blob.text(), /修订结论 42/)
-      assert.match(f.toast.textContent, /已导出研读归档/)
+      assert.match(f.toast.textContent, /已发起文件下载/)
       failOnce()
       let exportError
       try { await annotationApi['paper.exportMarkdown']({ id, includeTrans: false }) } catch (error) { exportError = error }
@@ -2327,7 +2327,7 @@ try {
       assert.match(f.document.querySelector('.study-note-body').textContent, /修订结论 42/)
       await f.button('导出 Markdown').emit('click'); await f.settle()
       assert.match(await f.downloads.at(-1).blob.text(), /修订结论 42/)
-      assert.match(f.toast.textContent, /已导出研读归档/)
+      assert.match(f.toast.textContent, /已发起文件下载/)
       const retry = await annotationApi['paper.exportMarkdown']({ id, includeTrans: false })
       assert.equal(retry.markdown, normal.markdown)
       await annotationApi['studyNotes.clear']({ id })
@@ -2644,6 +2644,8 @@ try {
   await checkFeedSubscriptionState(check, fixture, store, createApi)
   const { checkSessionSave } = await import('./fixtures/session-save.mjs')
   await checkSessionSave(check, fixture, store, annotationApi)
+  const { checkExportDelivery } = await import('./fixtures/export-delivery.mjs')
+  await checkExportDelivery(check, fixture)
 } finally {
   closeDb()
   const relative = path.relative(os.tmpdir(), dataRoot)
