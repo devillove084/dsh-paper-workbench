@@ -2627,6 +2627,8 @@ try {
     assert.doesNotMatch(empty.markdown, /AI 讲解与研读笔记|原文标注与高亮|双语对照存档/)
     assert.equal(empty.filename, 'archive-empty-notes.md')
   })
+  const { checkGlossaryCapSettings } = await import('./fixtures/glossary-cap.mjs')
+  await checkGlossaryCapSettings(check, fixture, annotationApi, store)
   const { checkLibraryRemoveFocus } = await import('./fixtures/library-remove-focus.mjs')
   await checkLibraryRemoveFocus(check, fixture, store, annotationApi)
   const { checkFeedSubscriptionState } = await import('./fixtures/feed-subscription-state.mjs')

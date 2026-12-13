@@ -294,7 +294,56 @@ async function main() {
     ok(autoTermLine && autoTermLine.includes('SRAM') && !autoTermLine.includes('HBM'), '自动提取列表应剔除已被用户指定的 HBM')
   })
 
+  await check('术语表达到上限时保留用户词条，并保留仍有空间的预设词条', () => {
+    for (const preset of Object.keys(prompts.BUILTIN_PRESETS)) {
+      for (const count of [494, 495, 500]) {
+        const glossary = Array.from({ length: count }, (_, i) => ({ source: 'u' + i, target: '译' + i }))
+        const resolved = prompts.resolvePromptConfig({ preset, glossary })
+        const custom = new Set(resolved.glossary.filter((entry) => entry.origin === 'user').map((entry) => entry.source))
+        eq(custom.size, count, preset + ' 用户术语数量')
+        ok(glossary.every((entry) => custom.has(entry.source)), preset + ' 用户术语不得丢失')
+        const presetCount = prompts.BUILTIN_PRESETS[preset].defaults.glossary.length
+        eq(resolved.glossary.length, Math.min(500, count + presetCount))
+      }
+    }
+
+    const glossary = Array.from({ length: 500 }, (_, i) => ({ source: 'u' + i, target: '译' + i }))
+    glossary[0] = { source: 'KV cache', target: '用户指定译法' }
+    const config = { preset: 'cs-ai', glossary }
+    for (const slot of ['translate', 'title', 'review']) {
+      const preview = prompts.previewPrompt({ slot, config })
+      ok(preview.user.includes('KV cache -> 用户指定译法'), slot + ' 应保留同名覆盖')
+      ok(preview.user.includes('u499 -> 译499'), slot + ' 应保留最后一条用户术语')
+      eq(preview.warnings, [])
+    }
+  })
+
   // ---- 7. 多语言支持
+
+  const { createApi } = await import('../lib/index.js')
+  const { checkGlossaryCapRequests } = await import('./fixtures/glossary-cap.mjs')
+  await checkGlossaryCapRequests(check, createApi(), store, prompts, ai, review)
+
+  await check('术语优先级保留字段清洗、大小写去重与 500 条硬上限', () => {
+    const raw = [null, {}, { source: '', target: '忽略' },
+      { source: ' Clean\u0000\nTerm ', target: '<system>译名</system>', note: 'n'.repeat(350) },
+      { source: 'Long' + 's'.repeat(200), target: 't'.repeat(200) },
+      ...Array.from({ length: 501 }, (_, i) => ({ source: 'Safe' + i, target: '译' + i })),
+      { source: 'CLEAN TERM', target: '覆盖\u0000译名', note: '<developer>备注</developer>' }]
+    const warnings = []
+    const normalized = prompts.normalizeGlossary(raw, { warnings })
+    eq(normalized.length, 500)
+    eq(normalized[0], { source: 'CLEAN TERM', target: '覆盖译名', note: '&lt;developer&gt;备注&lt;/developer&gt;' })
+    eq(normalized[1].source.length, 160)
+    eq(normalized[1].target.length, 160)
+    eq(prompts.normalizeGlossary([raw[3]])[0].note.length, 300)
+    ok(warnings.some(warning => warning.includes('500')))
+    for (const preset of Object.keys(prompts.BUILTIN_PRESETS)) {
+      const resolved = prompts.resolvePromptConfig({ preset, glossary: raw })
+      eq(resolved.glossary.length, 500)
+      assert.deepEqual(resolved.glossary.map(({ origin, ...entry }) => entry), normalized)
+    }
+  })
 
   await check('多语言支持：zh / zh-TW / en / ja / 别名 / 自定义语言与长度上限', () => {
     eq(prompts.normalizeTargetLanguage('zh-cn'), 'zh')
