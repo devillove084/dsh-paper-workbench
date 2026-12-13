@@ -2335,3 +2335,19 @@
 - **日更与边界**：上一日更PR319于2026-12-12T12:34:35Z合入，已超24h；本次更新agent/loop-memory后提一个汇总PR→dev。历史前缀按原始Buffer保全，普通非force push并远端逐字读回。未改产品代码、未修复Issue350、未跑全套npm或宿主验收；其他OS/文件系统及多进程真实崩溃频率未测。
 
 <!-- loop-v4-open:open-20261213T133000Z result:NEW_FINDING issue:350 -->
+
+
+<!-- loop-v4-open:open-20261213T173051Z result:NO_NEW_FINDING -->
+## Open196 — open-20261213T173051Z（2026-12-14 01:30 +08:00）
+
+- **冻结与终态**：dev SHA `9058b514d6c6eb2a4ec2d8d85c83cfae3cb02c54` / tree `8b45744798149a9f2ff03a4b206eb1e6b8b84d00`；A、B 均为限定已测范围 `NO_NEW_FINDING`，无候选、未登记空指纹、未建 Issue/PR。Leader事项1018，A贡献1020、B贡献1021已done。
+- **专属调度与守卫**：A初始 `e9d21c6f-27c5-4109-8a1d-731a75ab3442`，恢复1 `c5f59a6f-06fd-4efd-9053-e96250d0923b`，恢复2 `342df211-eb32-4344-90d1-51b6c78329a8`；B `0bd77183-2c7e-44f8-a975-73f75e73eaf4`。均在各专属Bot新建原生chat，显式codex / xingchiapi/gpt-6.1-sol / xhigh，READY done后投正式question，无嵌套。各角色guard通过，已记录峰值5/6；四个执行session已精确释放，未回收其他轮次。
+- **A完成范围**：真实 `createApi(doc.get) → lib/doc.js → store`，SQLite/JSON分别验证text/layout正文缓存、合成PDF源暂离后stale及缓存字节保全、文件恢复后独立PID复用。恢复1首轮82P/0F/0S/0fixtureErrors、六业务PID与runner exit0；原 `scripts/test-doc-layout.mjs` 另13P/0F。恢复2补完已登记论文无源无缓存的摘要退化正文：首次built/stale/degraded均true，重复和新PID冷读built=false、stale=true、doc.json字节及元信息不变，resolvePdf与未知论文拒绝对照；SQLite暖12/冷12、JSON暖12/冷12，48P/0F/0S/0fixtureErrors，四业务PID与runner exit0。A分轮通过记录143，未把前轮95重复计入恢复2。
+- **A历史披露**：原会话因 `Codex stopped this response after a safety check` 中断，无正式结论；中性正常功能任务新会话恢复。恢复1仓外ESM路径准备错误已纠正；追加无缓存用例误预期抛错，17P/1断言失败属夹具误预期，实际文档规定返回退化正文。其sqlite-warm.log曾覆盖，82P只依据保留的results.json，不冒充完整原日志。可选临时目录清理被 `rejected: blocked by policy` 拒绝，恢复1整体INCOMPLETE；未重试删除或改变安全设置。恢复2使用新数据完成剩余对照，15份前轮普通文件SHA-256不变，全部既有与新临时目录保留。
+- **A命令与定位**：`node C:/Users/15146/loop/dsh-paper-workbench/open-20261213T173051Z/a/retry1-cache-probe.mjs run`、`node scripts/test-doc-layout.mjs`、`node C:/Users/15146/loop/dsh-paper-workbench/open-20261213T173051Z/a/retry2-cache-probe.mjs run`；`docs/v2-contracts.md:123`、`lib/index.js:1977`、`lib/doc.js:877/897/911/1035/1167/1266/1300/1367/1371/1375/1384`、`lib/store.js:758/842`。报告retry1-cache-report.txt、retry2-cache-report.txt各≤40行。
+- **B完成范围**：完整原app与仓内DOM/VM夹具，真实createApi/store的library.list/ui.get；多篇综述跨分类两篇精确ID与Unicode标题、筛选隐藏后选择保留、取消清空、单篇/会话未连接提示与零提交、逐篇取证/页码提示、索引/邻篇字节保全及新PID冷读。暖20P+冷6P=26P/0F/0S，两业务PID与runner exit0；原 `scripts/test-reader-bridge.mjs` 261P/0F，正式exit0。首次90s ETIMEDOUT只输出233条PASS，无终态，不计通过；300s上限复跑取得正式汇总。初次boot等待与DOM替身缺setSelectionRange仅纠正仓外夹具，原日志保留。
+- **B命令与定位**：`node C:/Users/15146/loop/dsh-paper-workbench/open-20261213T173051Z/b/probe.mjs run` / `suite`；`assets/app/app.js:225/2064/2783/2862/8790/9256`、`lib/index.js:1316`、`lib/store.js:619`、`docs/v8-native-session.md:36`。只验阅读器发出的桥消息，不外推宿主执行；书目信息共用文件层不称双DB验收。报告b/REPORT.txt≤40行。
+- **最终防重**：Leader于 `2026-12-13T18:13:47.518Z` 刷新144业务Issue（63OPEN、81CLOSED、73CLOSED+fixed-in-dev、0needs-human）、7开放PR；两支完整ledger/LESSONS均读。A沿用17:52:41Z的135条Issue评论明细；B核#78七项、#87/#144/#179/#190/#205/#301/#318/#343及全部评论与开放PR评论/行评论。既有#98缓存身份、Open191–195方向均保留原归属；健康对照不宣称既有Issue已修复。没有新候选，不制造v4指纹登记或凑单。
+- **身份与证据**：根 `C:/Users/15146/loop/dsh-paper-workbench/open-20261213T173051Z`，a/b必要探针、结果与日志，Leader `leader-source-check.json` 独立逐字核验两隔离工作区各269/269 tracked Git blob匹配固定提交，HEAD一致、status为空；A专项另196/196受检源码匹配。业务外网尝试0，未改业务源码/版本/用户数据，未打包封卷。
+- **账本协调与日更**：PR351精确QA期间仅暂存本轮追加段；fresh读到 `dev=agent/loop-memory=749819802792a59d0dccd2e9558e19de579c95de`，PR351于 `2026-12-13T17:48:15Z` 合入，距本次仅约26分钟，未到24h，不提新日更PR。本轮仅追加自己的结果，既有历史原始Buffer前缀保全；不代补Open193/194未交付段，不覆盖其他轮次，不force。PR351后续CI由Close195原通道收口。L-015 Seen4已进入根AGENTS§4，无重复晋升PR。
+- **边界**：A未动态验证标题/固定提示退化分支、源可定位但提取失败；两路均未验真实DSH/浏览器视觉与焦点、真实PDF/OCR/模型/宿主提交结果/用户库/Vault、外部SQL、物理IO/断电/跨进程并写、其他OS/Node、完整npm/CI。B 26+261=287与A分轮143合计430条通过记录，仅约束上述已执行范围，不外推全功能验收。
