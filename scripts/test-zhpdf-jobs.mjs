@@ -6,6 +6,9 @@ import test, { after } from 'node:test'
 import { createZhPdf } from '../lib/zhpdf.js'
 import { createTranslateJobManager } from '../lib/translate-jobs.js'
 import { createZhPdfJobManager } from '../lib/zhpdf-jobs.js'
+import { checkZhPdfStartupPause } from './fixtures/zhpdf-startup-pause.mjs'
+
+checkZhPdfStartupPause(test)
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pb-zhpdf-jobs-'))
 const paperDir = id => path.join(root, 'papers', id)
@@ -240,6 +243,26 @@ test('已有其它翻译任务时等待其结束，再仅补缺失项', async ()
   release()
   await waitFor(jobs, 'existing', value => value.status === 'done')
   assert.equal(ai.requests.length, 2)
+  assert.deepEqual(ai.requests[1].keys, ['t:title1'])
+})
+
+test('暂停中文版不暂停用户独立启动的翻译，继续后仅补缺失标题', async () => {
+  await paper('independent-pause')
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const { jobs, ai, translation } = manager(makeAi({ gate }))
+  const existing = await translation.startJob({ id: 'independent-pause', keys: ['body1'] })
+  await ai.started
+  const first = await jobs.prepare('independent-pause')
+  await waitFor(jobs, 'independent-pause', value => value.translationJobId === existing.id)
+  await jobs.pause('independent-pause')
+  assert.equal((await translation.status(existing.id)).status, 'running')
+  release()
+  for await (const frame of translation.stream(existing.id)) { assert.notEqual(frame.event, 'paused') }
+  assert.equal((await translation.status(existing.id)).status, 'done')
+  assert.equal((await store.readTrans('independent-pause')).entries.body1.zh, '一段正文。')
+  assert.equal((await jobs.resume('independent-pause')).id, first.id)
+  await waitFor(jobs, 'independent-pause', value => value.status === 'done')
   assert.deepEqual(ai.requests[1].keys, ['t:title1'])
 })
 

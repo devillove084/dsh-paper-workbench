@@ -18,6 +18,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { invalidPaperShapes, paperPayload } from './fixtures/db-import-cases.mjs'
+import { createReview } from '../lib/review.js'
 
 // 必须在 import ./db.js / ./db-backend.js 前设置隔离数据目录
 const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'pb-db-drivers-'))
@@ -1675,6 +1676,38 @@ async function main() {
       // 握手超时
       const timeoutRes = await backend.testConnection({ driver: 'postgres', host: '127.0.0.1', port: pgHangServer.port, password: pgSecret, connectTimeoutMs: 250 })
       ok(timeoutRes.ok === false && /超时/.test(timeoutRes.error) && !timeoutRes.error.includes(pgSecret), '超时分支应报错超时：' + JSON.stringify(timeoutRes))
+    })
+
+    await check('PG & MySQL：混合目标逐段自检及保存报告保持一致', async () => {
+      const configs = [
+        { driver: 'postgres', tablePrefix: 'review_', postgres: { host: '127.0.0.1', port: pgServer.port } },
+        { driver: 'mysql', tablePrefix: 'review_', mysql: { host: '127.0.0.1', port: mysqlSha2FullServer.port } },
+      ]
+      for (const database of configs) {
+        // Reuse the authenticated fixture settings without introducing a separate service.
+        const fixtureConfig = database.driver === 'postgres'
+          ? { user: 'postgres', password: pgSecret }
+          : { user: 'root', password: mySecret }
+        const backend = createDbBackend({ getConfig: () => ({ database: {
+          ...database, [database.driver]: { ...database[database.driver], ...fixtureConfig },
+        } }) })
+        try {
+          const english = 'This paragraph describes the experimental method and reports the complete results.'
+          await backend.transPut('p-review', { a: english, b: '旧译文' }, { target: 'zh' })
+          await backend.transMerge('p-review', { b: english }, { target: 'en-GB' })
+          ok(!Object.hasOwn(await backend.transAll('p-review'), 'entryTargets'), '普通读取保持兼容形状')
+          const reviewer = createReview({ store: {
+            readDoc: async () => ({ paragraphs: ['a', 'b'].map(hash => ({ hash, kind: 'body', text: '中文原文。' })) }),
+            readTrans: (id, options) => backend.transAll(id, options),
+            writeReview: (id, report) => backend.reviewPut(id, report),
+          } })
+          for (const mode of ['static', 'both']) {
+            const report = await reviewer.run('p-review', { mode, target: 'en' })
+            eq(report.issues.map(issue => [issue.key, issue.code]), [['a', 'english-left']], database.driver)
+            eq((await backend.reviewGet('p-review')).issues, report.issues)
+          }
+        } finally { await backend.close() }
+      }
     })
 
     // 5. SQL 注入无害往返 & 5 张表完整 CRUD（覆盖 PG Extended Query 与 MySQL Prepared Statement）
