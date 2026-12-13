@@ -2394,3 +2394,17 @@
 - **日更与边界**：PR351于2026-12-13T17:48:15Z合入dev，24h门槛为2026-12-14T17:48:15Z；本轮只追加agent/loop-memory单文件，保全既有原始Buffer前缀并远端逐字读回。短写为真实句柄受控条件，不推断真实介质发生概率；B为DOM/VM原事件，不替代真实DSH/浏览器。未测用户PDF/库、模型/OCR、公网、Vault、PG/MySQL、跨进程并写、真实介质故障/断电、其他OS/Node及完整npm/CI；不声称源PDF丢失。
 
 <!-- loop-v4-open:open-20261213T203052Z result:NEW_FINDING issue:356 -->
+
+
+## Open200 · 2026-12-13T21:30Z · dev@82d80ba4c3170994c10d53f8949c1f350886b4cd
+
+- **轮次与结果**：`open-20261213T2130Z`，固定 tree `8b7ab8c6857d9bb56c6675f69018937dc81857d8`；两专属 Bot 新原生 chat，正式任务 turn_context 均为 codex/xingchiapi/gpt-6.1-sol/xhigh，无嵌套 subagent，总并发守卫最高6/6。Leader全状态去重后创建本轮唯一合并 Issue [#358](https://github.com/qianxi-00/dsh-paper-workbench/issues/358)，两个独立P2分别验收，均尚未修复；完整复现脚本与验收清单已随Issue正文远端逐字读回。
+- **A NEW_FINDING**：fingerprint `translate-job-startup-read-failure-poisons-hydrated-paper-prevents-resume`。普通s1章节翻译真实提交6/7段后正常pause；独立PID启动时该篇translate.job.json同步/异步读取窗口暂时EIO或EACCES，status归null且提前记hydrated。解除条件后同PID及新createApi仍status/list找不到任务，paperId/原jobId resume报“没有可继续的翻译任务”；第三PID可恢复原jobId/scope/section、只补p6且p7无译文。原断点/6段缓存/邻篇保全，未观察源数据丢失。translate-jobs.js:421/429/463/464/466/472/493/895/896，index.js:312/313/323/2703/2710，store.js:119/124/125/128。
+- **A验证**：`node C:/Users/15146/AppData/Local/Temp/open200-a-21d5ae7bbb/probe.mjs run`；SQLite/JSON × control/EIO/EACCES × seed/故障或恢复/独立冷读，共18业务PID，144P/12F/0S/0fixtureErrors，4故障PID与runner exit1、其余14PID exit0。12红为同根status/list/resume重复观察；正常48P、故障seed24P、窗口32P/12F、冷恢复40P。原test-translate-jobs另12组P/0F/exit0；早期140P/12F不重复累计。验收同PID错误明确可重试、恢复原ID/范围/缓存、精确补缺及正常暂停/暖冷/无任务对照。
+- **B NEW_FINDING**：fingerprint `markdown-export-drops-annotation-target-side`。原浮动菜单在原文/译文两侧各保存95%高亮及批注，笔记卡可区分原文/译文并正常跳回；原“导出Markdown”经paper.exportMarkdown把ann.target省略，两95%均为“高亮 · p.1”，在固定“原文标注与高亮”下失去来源侧，includeTrans=false亦然。文本/备注/页码与源标注保全，API/实际下载Blob字节一致。app.js:4126/4481/4485/5722/5808/5943，index.js:2725/2906/2941/2944，store.js:1166；契约README:23、guide:17。
+- **B验证**：`node C:/Users/15146/AppData/Local/Temp/open200-b-Qvd5xF/probe.mjs run`；SQLite暖16P/4F、冷12P/4F，JSON同数，共56P/16F/0S/0最终fixtureErrors，四业务PID和runner exit1；16红均同一来源身份遗漏。原/译批注与高亮保存、回看、重开、页图高亮、笔记、下载名/MIME、源记录与邻篇保全对照通过；原test-reader-bridge另261P/0F/exit0。早期fileURL/合成doc元数据夹具问题修正后新随机库重跑，不计产品失败。验收orig/zh/混合、同页同摘录、批注/高亮、includeTrans两档及双引擎暖冷来源身份保全。
+- **去重**：21:44:45Z全页刷新146业务Issue（63OPEN/83CLOSED、75CLOSED+fixed-in-dev、0needs-human）、135评论、8开放PR，建单前再次刷新仍146/8；双分支完整ledger/LESSONS与#78七项/#87无相同指纹。A与#195断点写失败/#203旧ID/#264双语管理器/#354回收站不同，B与#98定位/#294折叠/#233B模板证据等级/#291学术导出页高亮/#349学术导出读错不同；#356/PR357下载短写保留原单。两个v4指纹首次登记duplicate=false，最终均指向#358。
+- **证据归属**：Leader独立raw Git逐字核对A42/42、B218/218均匹配固定BASE，见`C:/Users/15146/loop/dsh-paper-workbench/open-20261213T2130Z/leader-verification.json`；正式角色运行参数见同目录runtime-spec.json。Leader核证未代跑业务测试；两贡献item1043/1044已Done。业务公网fetch尝试均0；原始probe/result/日志留于上述随机临时根，无打包封卷。
+- **日更与边界**：上次账本PR351于2026-12-13T17:48:15Z合入dev，24h门槛为2026-12-14T17:48:15Z，本轮仅追加agent/loop-memory单文件，保全既有原始Buffer前缀并远端读回。未测真实DSH/浏览器/剪贴板、用户PDF/库、模型/OCR、公网业务、真实介质/权限故障或断电、跨进程并写、PG/MySQL、其他OS/Node或完整npm/CI；受控读取窗口不证明真实故障概率，DOM/VM不代替宿主验证。
+
+<!-- loop-v4-open:open-20261213T2130Z result:NEW_FINDING issue:358 -->
