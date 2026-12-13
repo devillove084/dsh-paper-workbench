@@ -79,7 +79,7 @@ class Element {
   getBoundingClientRect() { return { left: 30, top: 80 } }
 }
 
-async function fixture(search = '?embed=1&native=1', transport = async () => undefined, seed = []) {
+async function fixture(search = '?embed=1&native=1', transport = async () => undefined, seed = [], options = {}) {
   const downloads = [], blobs = new Map()
   class DownloadURL extends URL {
     static createObjectURL(blob) { const url = 'blob:fixture-' + blobs.size; blobs.set(url, blob); return url }
@@ -99,6 +99,8 @@ async function fixture(search = '?embed=1&native=1', transport = async () => und
   let selection = null
   const window = Object.assign(new Element('window'), { parent, location, innerWidth: 1200, crypto: { randomUUID: () => 'request-' + (messages.length + 1) }, getSelection: () => selection, confirm: () => true })
   const values = new Map(seed), timers = new Map()
+  const media = Object.assign(new Element('media'), { matches: false })
+  window.matchMedia = () => media
   let nextTimer = 1
   const fetch = async (url, init = {}) => {
     const args = init.body ? JSON.parse(init.body) : {}; requests.push({ url, args })
@@ -122,16 +124,23 @@ async function fixture(search = '?embed=1&native=1', transport = async () => und
   const context = vm.createContext({ window, document, location, Node: Element, Element, URL: DownloadURL, Blob, URLSearchParams, AbortController, TextDecoder, structuredClone,
     crypto: window.crypto, navigator: { clipboard: { writeText: async () => {} } }, fetch,
     localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) },
-    setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id },
-    clearTimeout: id => timers.delete(id), setInterval: () => 1, clearInterval() {},
+    setTimeout: (fn, ms) => {
+      const id = nextTimer++, timer = { fn, ms }
+      timers.set(id, timer)
+      if (options.realTimers && ms === 400) timer.native = setTimeout(() => { timers.delete(id); fn() }, ms)
+      return id
+    },
+    clearTimeout: id => { clearTimeout(timers.get(id)?.native); timers.delete(id) }, setInterval: () => 1, clearInterval() {},
     console: { ...console, error: (...args) => errors.push(args) },
     IntersectionObserver: class { constructor(callback, options) { this.callback = callback; this.options = options; this.nodes = []; observers.push(this) } observe(node) { this.nodes.push(node) } disconnect() {} },
   })
   vm.runInContext(source, context, { filename: 'assets/app/app.js' })
   const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); assert.deepEqual(errors, [], 'application boot should succeed') }
   await settle()
-  return { window, document, app, toast, messages, requests, observers, downloads, values, api: window.__pb, settle,
-    async flushSave() { for (const [id, timer] of [...timers]) if (timer.ms === 400) { timers.delete(id); timer.fn() } await settle() },
+  return { window, document, app, toast, messages, requests, observers, downloads, values, timers, media, api: window.__pb, settle,
+    session() { return JSON.parse(JSON.stringify(vm.runInContext('loadSession()', context))) },
+    dispose() { for (const timer of timers.values()) clearTimeout(timer.native); timers.clear() },
+    async flushSave() { for (const [id, timer] of [...timers]) if (timer.ms === 400) { clearTimeout(timer.native); timers.delete(id); timer.fn() } await settle() },
     async receive(data, extra = {}) { await window.emit('message', { data: { __pb: true, v: 2, ...data }, source: parent, origin, ...extra }); await settle() },
     async open(id = paper.id) { await window.__pb.openPaper(id); await settle() },
     button(text) { const node = document.querySelectorAll('button').find(node => node.textContent === text); assert.ok(node, 'button: ' + text); return node },
@@ -2633,6 +2642,8 @@ try {
   await checkLibraryRemoveFocus(check, fixture, store, annotationApi)
   const { checkFeedSubscriptionState } = await import('./fixtures/feed-subscription-state.mjs')
   await checkFeedSubscriptionState(check, fixture, store, createApi)
+  const { checkSessionSave } = await import('./fixtures/session-save.mjs')
+  await checkSessionSave(check, fixture, store, annotationApi)
 } finally {
   closeDb()
   const relative = path.relative(os.tmpdir(), dataRoot)

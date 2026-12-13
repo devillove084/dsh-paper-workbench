@@ -9,6 +9,13 @@
 
 ## 活跃教训记录
 
+### L-I156：延迟保存只保留意图，执行时从当前状态取得同属快照
+- **Seen**：1（2026-12-13 #156，含 Open149 的 uiTheme 同根补充；`assets/app/app.js`、`scripts/fixtures/session-save.mjs`）
+- **现象**：400ms 节流回调持有首个补丁，最后展开覆盖当前快照；连续页码与主题保存首值，A 的旧页码还会套到后来打开的 B。独立主题缓存与控件正确不代表会话或磁盘正确。
+- **规避做法**：审计全部调用方确认其先更新 state；节流只累积需要保存偏好的意图，到期从当前 state 与 DOM 获取完整快照，不跨时间重放字段值。保留直接 saveSession 的显式 patch、400ms 频率及无论文偏好的远端保存。默认阅读器回归执行原入口/按钮/spy/scroll、真实 ui/library API 与原子磁盘写入，核对空 origin 重开和独立 PID 冷读；覆盖页码 2→4/下一页、切篇、主题三态、单次/间隔、旧回包、整数/同源拒绝及 EIO 后恢复，并以真实 setTimeout 复核页码和主题。旧产品实现原专项 233 PASS / 11 FAIL；补齐混合切篇和空论文真实主题定时器后，最终 246 PASS / 0 FAIL。夹具首次取错缓存键及误断言默认对照页的失败单独排除。DOM/VM、合成 PDF 传输及临时盘不替代真实浏览器、DSH、用户数据或物理故障验收。
+- **QA 返工补充（同次任务，不累计 Seen）**：最新快照仍可能忠实保存被迟到观察器改错的 state。真实 Chromium 中，输入 4 后旧页 2 的交叉通知覆盖 state，异步 loadPage 再读全局页码并滚回 2；仅修保存闭包或延长测试等待不能解决。页加载捕获目标、openSeq、页签与单调导航代次，全部 await 后核对归属；旧完成不重绘。观察器核对当前 DOM、实例、论文代次与导航代次，主动 wheel/pointer/touch/key 交还滚动控制并取消迟到页加载。默认受控回归覆盖旧通知、新输入/next、重绘、切篇/页签与 ABA、用户滚动取消；相同 34 项在旧 HEAD 为 20 PASS / 14 FAIL，修后 34 PASS / 0 FAIL。原 QA 三文件未修改，真实浏览器原复现 RED exit1→六轮 48 次全部 exit0；另测 14 组不同输入间隔/连续输入、原生滚轮、视觉页顶与 ui.get/localStorage/磁盘及独立 PID 冷读。夹具先前未等待合法后台重绘及旧诊断固定指向 QA 工作区的错误分别排除，不算产品回归。真实浏览器合成 PDF 与独立服务器仍不代表真实 DSH、用户库或外部服务验收。
+- **第二次 QA 返工补充（同次任务，不累计 Seen）**：目标页文本请求未完成时，轻微 wheel 可以留在旧可见页且没有新的 IntersectionObserver 交叉通知；取消只清 `pendingPage` 会让画面/状态栏仍为 2，而输入、`state.page` 与会话保存 5。取消路径先验证本页 DOM 与 observer 所有权，再递增导航代次、清 pending，并从当前 `.page-scroll` 的阅读线提交真实可见页；observer 与取消共用状态发布，更新输入、状态栏、native reader state 与延迟会话快照，IO 继续负责后续跨页滚动。新增真实矩形夹具持有第 5 页响应且不调用 observer，覆盖 wheel 位移/零位移、pointer、touch、键盘、迟到响应与清 pending 后再次导航。原取消脚本在 6cd7403f 为 RED/exit 1；修后原生 Chromium 六轮全过，state、可见页、输入、localStorage、`ui.get` 与独立冷进程一致；原 QA995 脚本额外三轮共 24 次导航全过。合成数据与独立浏览器服务器不代表真实 DSH、用户文库或外部服务验收。
+
 ### L-I329：动态运行标题不等于工作流身份，最新成功也不代表依赖已收口
 - **Seen**：1（2026-12-13 #329；`scripts/cleanup-actions.mjs`、`scripts/test-actions-retention.mjs`）
 - **现象**：Actions API 缺 `workflow_name`、`name` 为动态 operation marker，按 `Release` 字符串匹配漏掉 14 天保护；仅保留最新/最新成功会删除仍被候选引用的 QA、canary 和多次 probe。运行删除连带丢失原生产物，持久签名状态不能恢复这些历史。
