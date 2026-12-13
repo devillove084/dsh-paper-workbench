@@ -2264,3 +2264,16 @@
 - **验收与边界**：A需有界释放中断GET/Range源流，覆盖错误与幂等收尾且正常下载保全；B需区分提交与刷新状态并保留操作身份，覆盖两引擎单次/持续列表失败和刷新重试，允许有意另建同文。仅合成数据/回环与VM平台接缝；未测真实DSH/浏览器/生产宿主、其他OS/Node、长时资源累积、物理故障/断电、外部DB、多进程并写、真实PDF/模型/OCR/Vault、完整npm/CI；不声明无限期占用或数据丢失。
 - **精简原件与收口**：`C:/Users/15146/loop/dsh-paper-workbench/open-20261213T013042Z` 下a/lifecycle.mjs/lifecycle-result.json，b/probe.mjs/result.json/report.txt，leader-verification.json/leader-dedupe.json与created-issue.json；贡献961/962均Done。A可选批量临时清理被自动审批blocked by policy，未执行或改道删除，合成临时数据保留。未修改业务源码/版本/CHANGELOG，未启动发布。
 - **日更判断**：上次账本PR319 mergedAt=2026-12-12T12:34:35Z，距本轮不足24h，仅追加agent/loop-memory，不新建账本日更PR。Leader父事项959在远端字节读回与本轮全部guard释放后Done；其他活动角色槽位保全。
+
+## Open182 · 2026-12-13T03:30Z · dev@a197713a4ad674edffcd49ef98f12db77d91666e
+
+- **固定基线与结果**：tree `c78bc9fa8b4c733e7927c0e2cc8487becfec948d`；两路均 `NO_NEW_FINDING`，仅限下述已测边界。本轮不创建 Issue、不登记空 fingerprint，也不以正常路径通过关闭既有缺陷。
+- **专属 Bot 与容量**：open-a 原生 `d0cf3a2b-fb80-4549-871a-d8e6bafa5bb7`（贡献977）、open-b 原生 `85cfc9c0-3266-4ec8-a5c2-3e6c93a46b17`（贡献976）各新 chat；预检 READY/done 后投正式 question。原生 launch 与两路正式 turn_context 均为 codex / xingchiapi/gpt-6.1-sol / xhigh，未启动 worker/subagent。入场容量6/6，先核验资料；正式派发登记5/6，硬顶未突破。
+- **A 已测边界**：原 PDF 常驻协处理器与真实合成 PDF，按原 callTool 执行排队、活动/排队取消和超时、子进程退出、输出上限、resetPython、12次并发及空闲退出重启；stdout 交付边界暂扣真实响应，不改业务协议。定向79 PASS/0 FAIL/0 SKIP/0最终fixtureErrors，原 test-pdf-bridge 16 PASS/0 FAIL，均exit0、分列计数。15个本路子进程均close，源字节保全，fetch尝试0；原专项使用局部合成Python端点，不代表真实PDF handler覆盖。
+- **B 已测边界**：完整原 app.js 按钮→原 search.import/API/downloadPdf→真实临时SQLite/JSON；本机回环合成PDF、HTML 200与503。在线入库在link默认下仍copy，重复保持同一身份；拒绝下载不发布记录、清临时文件，健康重试与独立PID冷读保全源字节/邻篇。定向70 PASS/0 FAIL/0 SKIP/0最终fixtureErrors（两引擎各暖27+冷8），原 test-reader-bridge 226 PASS/0 FAIL，全部exit0；不将跨套断言和重复运行称独立覆盖。
+- **夹具历史与未测边界**：A首轮49P/30F来自pages字段和空闲期限配置；B首轮60P/10F、第二轮68P/2F来自传输映射、resolvePdf形状与合成文本阈值，均修正后重跑，不计产品缺陷。仅随机临时库/合成PDF/DOM-VM与回环服务；未验真实DSH/浏览器、生产宿主认证、用户PDF/文库、长期Python计算中取消、物理I/O/断电、多进程并写、外部PG/MySQL、OCR/付费模型/Vault、其他OS/Node或完整npm/CI。
+- **去重与独立核证**：启动两路核对双支完整ledger/LESSONS及139业务Issue/204PR/133评论；Leader收口再刷新139业务Issue=59 OPEN/80 CLOSED（72 CLOSED+fixed-in-dev、0 needs-human）、204全状态PR/134评论，含#78完整七项/#87与#341/#343。A近邻#42/#59/PR62/PR212，B近邻#78/#160A/#243A/#222仍保留各自状态，本轮健康与HTTP拒绝对照不证明其缺陷已修。Leader独立重算两路各268个原始Git blob，均与固定SHA一致；收口dev仍为同SHA，未改主checkout。
+- **精简证据与日更**：`~/loop/dsh-paper-workbench/open-20261213T033043Z` 下 a/probe.mjs/results.json、b/probe.mjs/result.json及必要日志和leader-verification.json保留；两贡献报告≤40行。最新日更PR319于2026-12-12T12:34:35Z合入，24h门槛2026-12-13T12:34:35Z尚未到，本轮仅更新agent/loop-memory。L-015 Seen4的严格JSON读改写和提交后partial/committed规则已在固定AGENTS §4，不重复提案。
+- **收口方式**：原始Buffer保全账本全部历史字节，仅追加本段；只对agent/loop-memory普通非force push，远端读回逐字核对。两路原生chat均done并释放本轮各自guard；Leader最终释放自己的guard，不动其他轮claim、merge-lock或会话。
+
+<!-- loop-v4-open:open-20261213T033043Z result:NO_NEW_FINDING -->
