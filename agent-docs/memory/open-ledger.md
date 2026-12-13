@@ -2408,3 +2408,18 @@
 - **日更与边界**：上次账本PR351于2026-12-13T17:48:15Z合入dev，24h门槛为2026-12-14T17:48:15Z，本轮仅追加agent/loop-memory单文件，保全既有原始Buffer前缀并远端读回。未测真实DSH/浏览器/剪贴板、用户PDF/库、模型/OCR、公网业务、真实介质/权限故障或断电、跨进程并写、PG/MySQL、其他OS/Node或完整npm/CI；受控读取窗口不证明真实故障概率，DOM/VM不代替宿主验证。
 
 <!-- loop-v4-open:open-20261213T2130Z result:NEW_FINDING issue:358 -->
+
+## Open201 · 2026-12-13T22:30Z · dev@da3e9afe4de5cd89dad1e221c1a9269b364b069d
+
+- **裁决**：A 限定范围 `NO_NEW_FINDING` / fingerprint=null；B `NEW_FINDING`，仅创建 P2 [#360](https://github.com/qianxi-00/dsh-paper-workbench/issues/360)，尚未修复。fingerprint=`prompts-preview-custom-target-closure-uses-previous-language`；完整复现原件、验收清单和边界已随 Issue 正文远端逐字核对，v4 原子状态锁内绑定 #360，未制造第二张单。
+- **基线与委派**：round `open-20261213T223000Z`，固定 tree `58b060f1c427d7fe01884023f9351ac7bce8a095`，push CI49169827896 六项成功；Leader1048。专属新原生 chat：A 初次 `04bfb118-c3d3-49e3-9053-2a26641dac78`、重试1 `05d84709-a1c3-4859-a29a-f22c34fb5764`，B `d89b76bf-47d3-4716-a051-484eb15a3b91`；READY/done 后投正式 question，正式 turn_context 核实 codex/xingchiapi/gpt-6.1-sol/xhigh，无嵌套，guard 峰值5/6。
+- **A 用户结果**：原公开 loadLatestFeed→真实127.0.0.1 HTTP handler→createApi→原 arXiv 队列；合成来源保持正常前序，取消排队 Feed。原 controller abort 后8ms内 loading=false、刷新可用、无错误；服务端 signal 已取消，前序仍保持500ms时 UI 继续 idle，迟到响应不回填，后续正常请求成功。`node a-probe/ui-probe.mjs` 最终10P/0F/0S/0fixtureErrors/exit0，externalAttempts=0；首次9P不重复累计。
+- **A 后端观察与界限**：`node a-probe/probe.mjs` 17P/2F/0S/0最终fixtureErrors/exit1；两个排队取消在576/565ms仍未结算且零额外来源调用，前序放行后取消并保留重试游标。两红仅500ms时效断言，未形成已证实用户故障；活动响应及3.2s间隔取消、正常前序、重试、配置/索引字节保全通过。原 `scripts/test-feed-cache-security.mjs` 为7叶+1父=8P/0F/0S/exit0，不把父测试另当业务场景。arxiv.js:318/337/362/2499、index.js:1823、server.js:636、app.js:379/8209。
+- **A 历史**：首次 chat 因 `Codex stopped this response after a safety check` 无报告，中性功能描述新 chat 重试1完成。旧探针曾在监听取消前宣告started，未写result且Node自然exit0，不算通过；只修仓外探针接线，probe-incomplete.log保留。贡献1051已done，旧贡献1050交原Bot按INCOMPLETE/接续完成收口；不把后端排队延迟写作UI卡死，不声称固定总取消时限。
+- **B 唯一发现**：设置→提示词与预设→目标语言“自定义语言”输入Korean→正文“实时预览”首击发送zh；第二次才为Korean，再输入Deutsch首击仍Korean。预定义ja对照正常；保存、独立进程冷读及真实createAi.translate合成接收端均用当前语言，刚才预览与实际System/User不一致。translate/title/review/adhoc/chat正文受影响；classify虽传旧target但默认正文不变，不声称分类错误。app.js:6589局部字符串被:6602闭包捕获，:7738–7739输入仅改草稿；:6595先重绘不能更新当前闭包。正常保存:8259/8270、index.js:2101、ai.js:1043/1275正确；契约v9-prompts-api.md:53/194。
+- **B 验证与验收**：`node C:/Users/15146/AppData/Local/Temp/open201-b-da3e9afe/probe.mjs run` 暖69P/13F、冷71P/13F，共140P/26F/0S/0fixtureErrors，两个业务PID与runner exit1；26红为单根因重复观察。原test-prompts另45P/0F/0S/exit0。首击/连续改名/已保存后再编辑/预定义互切/六槽位当前target、保存重开冷读及实际组装一致；保留预览零写、未保存模板/兄弟设置与页签迟到隔离。首轮选择器TypeError和辅助命令ERR_AMBIGUOUS_MODULE_SYNTAX均为已纠正夹具准备问题，不计产品失败；贡献1049已done。
+- **全状态去重**：Leader22:55:51Z完整刷新147业务Issue（63OPEN/84CLOSED，其中76CLOSED+fixed-in-dev、0needs-human）、212全状态PR（8开放，含Close200的#359→dev）、135条Issue评论与两分支完整ledger/LESSONS；新指纹精确无命中。邻近#343保存回包覆盖新草稿/#258页签迟到/#245局部重置/#325非法导入/#312术语容量/#337备份语言与本次触发/根因不同，#78七项/#87/#299已核。A核PR82礼貌队列、#137/PR321筛选与账本既有活动取消无新增；不改既有单归属。v4首次登记22:48:58Z duplicate=false；其后duplicate=true只命中本轮自有空issue条目，创建#360后持原子锁补绑定。
+- **核证与原件**：Leader只核证不代跑业务测试，独立重算A44/44、B219/219原始Git blob及前后清单均匹配固定SHA，见 `C:/Users/15146/loop/dsh-paper-workbench/open201-20261213T223000Z/leader-verification.json`。A原件在同根a-probe（probe/ui-probe/result/ui-result/原专项日志），B在上述随机临时根（probe/fixture/run-suite/verify/result/suite-result与run-tgNvs9暖冷原日志）；少量必要原件，无封卷。主仓tracked干净；业务外网0，未改产品或用户库，两路测试进程0残留、执行guard已自行释放。
+- **日更与边界**：最后日更PR351于2026-12-13T17:48:15Z合dev，24h门槛2026-12-14T17:48:15Z尚未到；仅向agent/loop-memory追加本段，保全历史原始Buffer前缀，普通非force push后远端逐字核对。未测真实DSH/浏览器视觉/输入法与真实取消控件、用户库/PDF/模型/OCR/Vault、公网业务、外部SQL、长队列全局资源占用、真实介质/断电、跨进程并写、其他OS/Node和完整npm/CI；不声称真实模型译错或持久配置丢失。
+
+<!-- loop-v4-open:open-20261213T223000Z result:NEW_FINDING issue:360 -->
