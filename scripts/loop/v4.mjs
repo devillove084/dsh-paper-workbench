@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { EXECUTION_DEFAULTS, REPO, REPO_ID, ROLES, ROLE_BOTS, digest, need } from './protocol.mjs'
@@ -123,45 +124,89 @@ function pruneExpiredSessions(state, nowMs = Date.now(), ttlMs = SESSION_TTL_MS,
   return pruned
 }
 
+function readLock(lockPath) {
+  let bytes
+  try { bytes = fs.readFileSync(lockPath, 'utf8') }
+  catch (error) { if (error?.code === 'ENOENT') return null; throw error }
+  let owner
+  try { owner = JSON.parse(bytes) }
+  catch { throw new Error('Loop state locked by unknown owner; invalid lock JSON') }
+  need(owner && Number.isSafeInteger(owner.pid) && owner.pid >= 0, 'Loop state locked by unknown owner; invalid lock PID')
+  return owner
+}
+
+function removeEmptyGate(gate) {
+  try { fs.rmdirSync(gate) }
+  catch (error) { if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error?.code)) throw error }
+}
+
+function recoveryGate(lockPath) {
+  const gate = `${lockPath}.recovery`
+  const owner = `${process.pid}-${randomUUID()}`
+  const prepared = `${gate}.${owner}`
+  fs.mkdirSync(prepared, { mode: 0o700 })
+  let published = false
+  try {
+    const fd = fs.openSync(path.join(prepared, owner), 'wx', 0o600)
+    try {
+      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }))
+      fs.fsyncSync(fd)
+    } finally { fs.closeSync(fd) }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { fs.renameSync(prepared, gate); published = true; break }
+      catch (error) {
+        if (!['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES'].includes(error?.code)) throw error
+        let entries
+        try { entries = fs.readdirSync(gate) }
+        catch (readError) { if (readError?.code === 'ENOENT') continue; throw readError }
+        if (entries.length) {
+          const match = entries.length === 1 && /^([1-9][0-9]*)-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.exec(entries[0])
+          need(match && !pidAlive(Number(match[1])), 'Loop state lock recovery in progress; retry after it completes')
+          // Delete only this dead identity. A delayed contender cannot unlink a
+          // successor's different name; rmdir cannot delete its nonempty gate.
+          try { fs.unlinkSync(path.join(gate, entries[0])) }
+          catch (unlinkError) { if (unlinkError?.code !== 'ENOENT') throw unlinkError }
+        }
+        removeEmptyGate(gate)
+      }
+    }
+    need(published, 'Loop state lock recovery in progress; retry after it completes')
+  } finally {
+    if (!published) {
+      try { fs.unlinkSync(path.join(prepared, owner)) }
+      catch (error) { if (error?.code !== 'ENOENT') throw error }
+      fs.rmdirSync(prepared)
+    }
+  }
+  return { file: path.join(gate, owner), release() {
+    fs.unlinkSync(path.join(gate, owner))
+    removeEmptyGate(gate)
+  } }
+}
+
 export function withLock(dir, fn) {
   fs.mkdirSync(dir, { recursive: true })
   const lockPath = path.join(dir, LOCK_FILE)
-  const payload = JSON.stringify({ pid: process.pid, at: new Date().toISOString() })
+  const observed = readLock(lockPath)
+  need(!observed || !pidAlive(observed.pid), `Loop state locked by live PID ${observed?.pid}; retry after it exits`)
+  const gate = recoveryGate(lockPath)
   let acquired = false
-  for (let attempt = 0; attempt < 2; attempt++) {
+  try {
     try {
-      const fd = fs.openSync(lockPath, 'wx', 0o600)
-      try { fs.writeFileSync(fd, payload); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+      // Every creator shares the gate, including the interval with no primary
+      // lock. Re-read only after ownership; the earlier observation grants nothing.
+      const current = readLock(lockPath)
+      need(!current || !pidAlive(current.pid), `Loop state locked by live PID ${current?.pid}; retry after it exits`)
+      if (current) fs.unlinkSync(lockPath)
+      // Publish complete bytes without replacing another lock or leaving an
+      // ownerless empty file if killed between exclusive open and write.
+      fs.linkSync(gate.file, lockPath)
       acquired = true
-      break
-    } catch (err) {
-      if (err?.code !== 'EEXIST') throw err
-      let existing = null
-      try { existing = JSON.parse(fs.readFileSync(lockPath, 'utf8')) } catch { existing = null }
-      if (existing && !pidAlive(existing.pid)) {
-        // Serialize recovery, then discard the stale observation. Another recoverer
-        // may already have replaced the file with a live owner's lock.
-        const recoveryPath = `${lockPath}.recovery`
-        try { fs.mkdirSync(recoveryPath) }
-        catch (error) {
-          if (error?.code === 'EEXIST') throw new Error('Loop state lock recovery in progress; retry after it completes')
-          throw error
-        }
-        try {
-          let current
-          try { current = JSON.parse(fs.readFileSync(lockPath, 'utf8')) }
-          catch (error) { if (error?.code !== 'ENOENT') throw error }
-          if (current) {
-            need(!pidAlive(current.pid), `Loop state locked by live PID ${current.pid}; retry after it exits`)
-            fs.unlinkSync(lockPath)
-          }
-        } finally { fs.rmdirSync(recoveryPath) }
-        continue
-      }
-      throw new Error(`Loop state locked by live PID ${existing?.pid ?? 'unknown'}; retry after it exits`)
-    }
+    } finally { gate.release() }
+  } catch (error) {
+    if (acquired) fs.unlinkSync(lockPath)
+    throw error
   }
-  need(acquired, 'Failed to acquire Loop v4 lock')
   try {
     const state = readState(dir)
     const result = fn(state)
