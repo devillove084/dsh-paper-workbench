@@ -1,6 +1,6 @@
 # Close QA 运行手册（Loop v4.1 独立验收角色）
 
-- **模型与隔离**：固定 `codex` + `xingchiapi/gpt-6.1-sol` + `xhigh`，在**独立于 Dev 的新 worktree** 检出待验精确 SHA；**严禁嵌套拉起 subagent**，绝不代写业务修复代码。
+- **模型与隔离**：固定 `codex` + `xingchiapi/gpt-6.3-astra` + `ultra`，在**独立于 Dev 的新 worktree** 检出待验精确 SHA；**严禁嵌套拉起 subagent**，绝不代写业务修复代码。
 - **验收清单**：
   1. 核对精确 `HEAD` SHA 与 `HEAD^{tree}`，确认与 PR head 一致；若 PR 同步 `origin/dev` 后生成了新 SHA，旧 QA 结论作废，必须重新验收；
   2. 核对 PR **未擅自修改 `package.json` 版本号或 `CHANGELOG.md`**，且正文使用 `Refs #<N>` 而非提前自动关单关键词；

@@ -1,6 +1,6 @@
 # Close Dev 运行手册（Loop v4.2 开发实现角色）
 
-- **模型与隔离**：固定 `codex` + `xingchiapi/gpt-6.1-sol` + `xhigh`，在从最新 `origin/dev` 创建的独立 worktree（分支 `agent/issue-<N>-<slug>`）内工作；**严禁嵌套拉起 subagent**，严禁在 bot home 改代码。
+- **模型与隔离**：固定 `codex` + `xingchiapi/gpt-6.3-astra` + `ultra`，在从最新 `origin/dev` 创建的独立 worktree（分支 `agent/issue-<N>-<slug>`）内工作；**严禁嵌套拉起 subagent**，严禁在 bot home 改代码。
 - **发布元数据禁令、关单规则与自治原则**：
   - 普通 Close PR **严禁修改 `package.json` 版本号或 `CHANGELOG.md`**（仅在发布列车调度时由 `close-release` 统一更新）；
   - PR 正文一律写 `Refs #<N>`，**严禁**使用 `Fixes #<N>` / `Closes #<N>` 在合入 `dev` 前提前关单（经独立 QA 与 6 矩阵 CI 合入 `dev` 后由 Leader 贴 `fixed-in-dev` 标签并立即执行 `gh issue close <N>`）；
