@@ -1,4 +1,4 @@
-/** #105: public settings API + original UI events, synthetic provider responses only. */
+/** #105, #330: public settings API + original UI events, synthetic provider responses only. */
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -58,7 +58,15 @@ if (process.env.PB_TOPICS_ISOLATED !== '1') {
     return childRun(`const {createApi} = await import(${JSON.stringify(new URL('../lib/index.js', import.meta.url).href)}); console.log(JSON.stringify((await createApi()['settings.get']()).config))`)
   }
 
-  await test('explicit topics keyword patches replace, clear and preserve committed values', async t => {
+  function syntheticSearch(queries = []) {
+    return createApi({ fetchTopicFeed: options => arxiv.fetchTopicFeedPage({ ...options, fetchImpl: async url => {
+      queries.push(new URL(url))
+      const isOpenAlex = new URL(url).hostname.includes('openalex')
+      return { ok: true, text: async () => isOpenAlex ? JSON.stringify({ results: [], meta: { count: 0 } }) : '<feed xmlns="http://www.w3.org/2005/Atom"></feed>' }
+    } }) })
+  }
+
+  await test('topic settings and quick subscriptions preserve committed values', async t => {
     await t.test('original settings UI events agree with API, disk, reopen and new process', uiRegression)
     for (const key of ['custom', 'customKeywords']) {
       for (const next of [['KV cache', '量子纠错'], []]) {
@@ -119,11 +127,7 @@ if (process.env.PB_TOPICS_ISOLATED !== '1') {
     })
     await t.test('original search.latest builds new provider queries and removes cleared keyword tasks', async () => {
       const queries = []
-      const search = createApi({ fetchTopicFeed: options => arxiv.fetchTopicFeedPage({ ...options, fetchImpl: async url => {
-        queries.push(new URL(url))
-        const isOpenAlex = new URL(url).hostname.includes('openalex')
-        return { ok: true, text: async () => isOpenAlex ? JSON.stringify({ results: [], meta: { count: 0 } }) : '<feed xmlns="http://www.w3.org/2005/Atom"></feed>' }
-      } }) })
+      const search = syntheticSearch(queries)
       await save({ items: [], customKeywords: ['surface code'], feedSource: 'both' })
       await save({ custom: ['KV cache', '量子纠错'] })
       const feed = await search['search.latest']({ limit: 10 })
@@ -141,7 +145,7 @@ if (process.env.PB_TOPICS_ISOLATED !== '1') {
       assert.deepEqual(cleared.topics, [])
       assert.deepEqual(queries, [], 'no cleared keyword provider tasks')
     })
-    async function uiRegression() {
+    async function settingsPage(pending) {
       // Reuse only the existing platform fixture; execute the entire unmodified app.
       const original = await fs.readFile(new URL('./test-reader-bridge.mjs', import.meta.url), 'utf8')
       assert.ok(original.includes('\nlet passed = 0'))
@@ -151,18 +155,33 @@ if (process.env.PB_TOPICS_ISOLATED !== '1') {
       ) + '\nexport { fixture }'
       const { fixture } = await import('data:text/javascript;base64,' + Buffer.from(fixtureSource).toString('base64'))
       const requests = []
+      const search = syntheticSearch()
       const f = await fixture('?embed=1&native=1', async (url, init) => {
         const method = url.split('/api/')[1]
         if (method === 'doctor.run') return { ok: true, json: async () => ({ ok: true, value: { checks: [], status: 'ok' } }) }
-        if (!['settings.get', 'settings.set', 'ai.settings.get', 'ai.settings.set', 'search.topics'].includes(method)) return undefined
+        if (!['settings.get', 'settings.set', 'ai.settings.get', 'ai.settings.set', 'search.topics', 'search.latest'].includes(method)) return undefined
         const args = init.body ? JSON.parse(init.body) : {}
         requests.push({ method, args })
-        try {
-          const value = await api[method](args)
-          return { ok: true, json: async () => ({ ok: true, value }) }
+        async function dispatch() {
+          try {
+            const value = await search[method](args)
+            return { ok: true, json: async () => ({ ok: true, value }) }
+          }
+          catch (error) { return { ok: true, status: 500, json: async () => ({ ok: false, error: error instanceof Error ? error.message : String(error) }) } }
         }
-        catch (error) { return { ok: true, status: 500, json: async () => ({ ok: false, error: error instanceof Error ? error.message : String(error) }) } }
+        // Suspend only the RPC boundary. Each release still performs the real queued write.
+        if (pending && method === 'settings.set') {
+          return new Promise(resolve => pending.push(async () => {
+            const response = await dispatch()
+            return () => resolve(response)
+          }))
+        }
+        return dispatch()
       })
+      return { f, requests }
+    }
+    async function uiRegression() {
+      const { f, requests } = await settingsPage()
       // This is the first test: no settings write has normalized the fresh config yet.
       for (const [input, expected] of [
         ['surface code', ['surface code']],
@@ -199,6 +218,126 @@ if (process.env.PB_TOPICS_ISOLATED !== '1') {
       assert.deepEqual((await api['settings.get']()).config, before.config)
       await consistent(before, [])
     }
+
+    const math = { id: 'saved-math', label: '组合', domain: 'math', categories: ['math.CO'], keywords: ['graphs'], enabled: true }
+    async function quickPage(items = [math]) {
+      await save({ items, custom: ['global term'], feedSource: 'openalex' })
+      const pending = []
+      const { f } = await settingsPage(pending)
+      await f.button('在线检索').emit('click')
+      await f.button('计算机科学').emit('click')
+      async function add(code) {
+        if (code) await f.document.querySelector(`[data-cat="${code}"]`).emit('click')
+        await f.button('＋ 订阅当前方向').emit('click')
+        await f.settle()
+      }
+      async function commit(index) {
+        const reply = await pending[index]()
+        reply()
+        await f.settle()
+        return f.toast.textContent
+      }
+      return { f, pending, add, commit }
+    }
+    for (const order of [[0, 1], [1, 0]]) {
+      await t.test(`quick subscribe retains both directions in commit order ${order}`, async () => {
+        const { f, pending, add, commit } = await quickPage()
+        const codes = ['cs.AI', 'cs.CL']
+        for (const code of codes) await add(code)
+        assert.equal(pending.length, 2)
+        assert.doesNotMatch(f.toast.textContent, /已加入/)
+        for (const index of order) {
+          const message = await commit(index)
+          assert.match(message, /^已加入我的订阅方向/)
+          assert.ok(message.includes(codes[index]))
+        }
+        const { topics } = (await api['settings.get']()).config
+        assert.deepEqual(topics.items.flatMap(item => item.categories).sort(), ['cs.AI', 'cs.CL', 'math.CO'])
+        assert.deepEqual(topics.items.find(item => item.id === math.id), math)
+        assert.deepEqual(topics.subscribed.slice().sort(), ['saved-math', 'sub-cs-ai', 'sub-cs-cl'])
+        assert.deepEqual(topics.customKeywords, ['global term'])
+        assert.deepEqual(topics.custom, topics.customKeywords)
+        assert.equal(topics.feedSource, 'openalex')
+        assert.deepEqual(f.api.state.fullConfig.topics, topics)
+        assert.deepEqual(JSON.parse(await fs.readFile(store.CONFIG_FILE, 'utf8')).topics, topics)
+        const cold = freshRead().topics
+        assert.deepEqual(cold, topics)
+        const reopened = (await settingsPage()).f
+        await reopened.button('⚙').emit('click')
+        await reopened.settle()
+        assert.deepEqual(reopened.document.querySelectorAll('.topic-manage-row').map(row => row.getAttribute('data-topic-id')), topics.subscribed)
+        const active = [...topics.subscribed, 'custom:global term']
+        assert.deepEqual(arxiv.resolveSubscribedTopics(cold).map(item => item.id), active)
+        const feed = await syntheticSearch()['search.latest']({ limit: 10 })
+        assert.deepEqual(feed.partialErrors, [])
+        assert.deepEqual(feed.topics.map(item => item.id), active)
+      })
+    }
+    await t.test('delayed success cannot roll back the visible subscription list', async () => {
+      const { f, pending, add, commit } = await quickPage()
+      await add('cs.AI')
+      await add('cs.CL')
+      const replyFirst = await pending[0]()
+      assert.match(await commit(1), /已加入.*cs\.CL/)
+      replyFirst()
+      await f.settle()
+      assert.match(f.toast.textContent, /已加入.*cs\.AI/)
+      assert.deepEqual(f.api.state.fullConfig.topics, freshRead().topics)
+    })
+    await t.test('duplicate additions preserve the latest keywords, source and an occupied ID', async () => {
+      const original = { ...math, id: 'sub-cs-ai' }
+      const { add, commit } = await quickPage([original])
+      await add('cs.AI')
+      await add('cs.AI')
+      await save({ customKeywords: ['edited'], feedSource: 'both' })
+      for (const index of [0, 1]) assert.match(await commit(index), /已加入.*cs\.AI/)
+      const { topics } = freshRead()
+      assert.deepEqual(topics.items[1], original)
+      assert.deepEqual(topics.subscribed, ['sub-cs-ai-2', original.id])
+      assert.equal(topics.items.length, 2)
+      assert.deepEqual(topics.custom, ['edited'])
+      assert.equal(topics.feedSource, 'both')
+    })
+    await t.test('whole-domain subscription uses the catalog and rejects conflicting or invalid targets', async () => {
+      const { add, commit } = await quickPage()
+      await add()
+      assert.match(await commit(0), /已加入.*计算机科学/)
+      const { topics } = freshRead()
+      const cs = arxiv.ARXIV_DOMAINS.find(domain => domain.id === 'cs')
+      assert.deepEqual(topics.items[0].categories, cs.categories.map(cat => cat.code))
+      const quickSubscribe = { domainId: 'cs', category: 'cs.AI' }
+      for (const replace of [{ items: [] }, { subscribed: [] }, { resetDefaults: true }]) {
+        await assert.rejects(save({ ...replace, quickSubscribe }), /快捷订阅/)
+      }
+      await assert.rejects(save({ quickSubscribe: { domainId: 'cs', category: 'math.CO' } }), /学科/)
+      await assert.rejects(save({ quickSubscribe: null }), /学科/)
+      assert.deepEqual(freshRead().topics, topics)
+    })
+    await t.test('overlapping quick subscriptions re-enable the same custom direction once', async () => {
+      const ai = { ...math, id: 'my-ai', domain: 'cs', categories: ['cs.AI'], enabled: false }
+      const { add, commit } = await quickPage([math, ai])
+      await add('cs.AI')
+      await add('cs.AI')
+      for (const index of [1, 0]) assert.match(await commit(index), /^已加入我的订阅方向/)
+      assert.deepEqual(freshRead().topics.items, [math, { ...ai, enabled: true }])
+    })
+    await t.test('failed quick subscription leaves the committed list intact and can be retried', async () => {
+      const { add, commit } = await quickPage()
+      await add('cs.CL')
+      const rename = fs.rename
+      fs.rename = async (from, to) => {
+        if (to === store.CONFIG_FILE) throw new Error('QUICK_WRITE_FAILED')
+        return rename(from, to)
+      }
+      try { assert.match(await commit(0), /^添加订阅失败.*QUICK_WRITE_FAILED/) } finally { fs.rename = rename }
+      assert.deepEqual((await api['settings.get']()).config.topics.items, [math])
+      assert.deepEqual(freshRead().topics.items, [math])
+      await add('cs.CL')
+      assert.match(await commit(1), /^已加入我的订阅方向/)
+      assert.deepEqual(freshRead().topics.subscribed, ['sub-cs-cl', math.id])
+      assert.deepEqual((await save({ items: [math] })).config.topics.items, [math])
+      assert.deepEqual((await save({ items: [] })).config.topics.items, [])
+    })
     assert.equal(networkAttempts, 0)
     console.log('External network attempts: ' + networkAttempts)
     await store.closeDb()

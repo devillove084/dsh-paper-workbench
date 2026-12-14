@@ -9570,35 +9570,26 @@ function renderBrowseHistory() {
     !history.loading && !items.length ? h('div', { class: 'hint' }, '暂无浏览记录。打开原文或进入论文阅读后会自动记录。') : null)
 }
 
+let quickSubscribeRefreshSeq = 0
 async function quickSubscribeArxivTarget(label, domainId, categoryCode) {
+  const before = state.fullConfig
   try {
-    const settingsRes = await rpc('settings.get')
-    const cfg = (settingsRes && settingsRes.config) || {}
-    const items = Array.isArray(cfg.topics && cfg.topics.items) ? cfg.topics.items.map((it) => ({ ...it })) : buildDefaultTopicItems(cfg.topics && cfg.topics.subscribed)
-    const cats = categoryCode ? [categoryCode] : (FALLBACK_ARXIV_DOMAINS.find((d) => d.id === domainId)?.categories || []).map((c) => c.code)
-    const existed = items.find((it) => Array.isArray(it.categories) && it.categories.length === cats.length && it.categories.every((c) => cats.includes(c)))
-    if (existed) {
-      existed.enabled = true
-    } else {
-      items.unshift({
-        id: 'sub-' + (categoryCode || domainId).replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase(),
-        label,
-        domain: domainId || 'custom',
-        categories: cats,
-        keywords: [],
-        enabled: true,
-      })
-    }
     const saved = await rpc('settings.set', {
-      patch: {
-        topics: {
-          items,
-          custom: (cfg.topics && cfg.topics.custom) || [],
-          feedSource: (cfg.topics && cfg.topics.feedSource) || 'arxiv',
-        },
-      },
+      patch: { topics: { quickSubscribe: { domainId, category: categoryCode } } },
     })
-    if (saved && saved.config) state.fullConfig = saved.config
+    if (!saved?.quickSubscribed) throw new Error('当前宿主未确认快捷订阅，请重启后重试')
+    // 提交顺序和响应顺序可能相反。交叠时从配置队列重新读取，避免旧响应覆盖新方向。
+    const seq = ++quickSubscribeRefreshSeq
+    if (before === state.fullConfig) state.fullConfig = saved.config
+    else {
+      try {
+        const latest = await rpc('settings.get')
+        if (seq === quickSubscribeRefreshSeq) state.fullConfig = latest.config
+      } catch (error) {
+        toast('订阅已保存，刷新设置失败：' + error.message)
+        return
+      }
+    }
     toast('已加入我的订阅方向：' + label)
     render()
   } catch (error) {
