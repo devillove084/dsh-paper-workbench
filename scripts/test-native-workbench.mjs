@@ -718,4 +718,25 @@ await check('DSH 0.3.0+ embedded conversation.content receives onWorkspaceSelect
     assert.ok(f.text().includes('论文对话固定在「论文」工作区'), 'toast should explain fixed paper workspace')
   })
 })
+
+await check('native opener renders as right-middle vertical edge tab avoiding bottom-right corner and expands panel on click', async () => {
+  await withFixture({ stored: { open: false, width: 440, activeConv: 'a' } }, async f => {
+    const styleText = f.nodes(node => node.type === 'style').map(node => f.text(node)).join('\n')
+    const openerRule = styleText.match(/\.pb-native-opener\{([^}]+)\}/)?.[1] || ''
+    assert.ok(openerRule, 'must define .pb-native-opener CSS rule')
+    assert.match(openerRule, /right\s*:\s*0\b/, 'opener must dock to right edge')
+    assert.match(openerRule, /top\s*:\s*50%/, 'opener must sit at vertical middle')
+    assert.match(openerRule, /writing-mode\s*:\s*vertical-rl/, 'opener must render as vertical edge tab')
+    assert.doesNotMatch(openerRule, /bottom\s*:\s*18px/, 'opener must not collide with DSH bottom-right widget')
+    const opener = f.button('打开论文对话')
+    assert.equal(opener.props.className, 'pb-native-opener')
+    assert.equal(opener.props.title, '展开论文对话面板')
+    assert.equal(opener.props['aria-label'], '打开论文对话')
+    assert.equal(f.nativeState().open, false)
+    opener.props.onClick()
+    await f.settle()
+    assert.equal(f.nativeState().open, true)
+    assert.ok(f.nodes(node => node.type === f.SessionProvider)[0], 'clicking opener must mount native SessionProvider')
+  })
+})
 console.log(`\nPASS ${passed} / FAIL 0`)

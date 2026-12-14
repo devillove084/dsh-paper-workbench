@@ -800,11 +800,24 @@ async function main() {
     })
     await check('UI：原目录按钮持久披露扫描不完整与补导办法，改选起点后深层论文入库', async () => {
       const tree = await seedImportTree('ui-depth')
-      const clickImport = async dir => {
-        windowObj.prompt = () => dir
-        await document.querySelectorAll('button').find(b => b.textContent === '批量导入目录').emit('click')
+      const clickImport = async (dir, opts = {}) => {
+        const pending = document.querySelectorAll('button').find(b => b.textContent === '批量导入目录').emit('click')
+        await settle()
+        const modal = document.querySelector('[data-input-modal]')
+        assert.ok(modal, '批量导入目录应弹出内置输入模态框而非 window.prompt')
+        const dirInput = modal.querySelector('[data-field="dir"]')
+        dirInput.value = dir
+        await dirInput.emit('input')
+        if (opts.recursive !== undefined) {
+          const rec = modal.querySelector('[data-field="recursive"]')
+          rec.checked = Boolean(opts.recursive)
+          await rec.emit('change')
+        }
+        await modal.querySelector('[data-modal-confirm]').emit('click')
+        await pending
+        await settle()
       }
-      await clickImport(tree.root)
+      await clickImport('"' + tree.root + '"')
       assert.match(toastEl.textContent, /扫描不完整/)
       assert.match(toastEl.textContent, /扫描 1 份 PDF，新入库 1 篇，跳过 0 篇/)
       let report = document.querySelector('[aria-label="目录导入扫描范围"]')
@@ -828,7 +841,165 @@ async function main() {
       assert.equal(pb.state.papers.some(p => p.srcPath === tree.deep), true)
       assert.deepEqual(await fsp.readFile(tree.shallow), tree.shallowBytes)
       assert.deepEqual(await fsp.readFile(tree.deep), tree.deepBytes)
-      windowObj.prompt = () => ''
+    })
+
+    await check('UI：全站零 window.prompt、normalizeUserPath 去引号、importByPath 校验与内置模态框', async () => {
+      assert.equal(appSource.includes('window.prompt'), false, 'Electron 不支持 window.prompt，app.js 中必须零出现')
+      assert.equal(typeof pb.openInputModal, 'function')
+      assert.equal(pb.normalizeUserPath('  "C:\\Papers\\Prompt Tuning.pdf"  '), 'C:\\Papers\\Prompt Tuning.pdf')
+      assert.equal(pb.normalizeUserPath("  '/tmp/demo paper.pdf' "), '/tmp/demo paper.pdf')
+      assert.equal(pb.normalizeUserPath('""C:\\nested\\a.pdf""'), 'C:\\nested\\a.pdf')
+      assert.equal(pb.normalizeUserPath(''), '')
+
+      // 测试按路径导入弹窗：非法非 PDF 路径给出行内错误且不关闭弹窗；改为带引号合法 PDF 路径后成功入库并带分类
+      const singlePdf = path.join(dataRoot, 'Quoted Import.pdf')
+      await fsp.writeFile(singlePdf, Buffer.concat([samplePdfBytes, Buffer.from('% quoted-import\n')]))
+      const importPending = document.querySelectorAll('button').find((b) => b.textContent === '＋ 按路径导入').emit('click')
+      await settle()
+      const modal = document.querySelector('[data-input-modal]')
+      assert.ok(modal, '按路径导入应打开内置模态框')
+      const pathInput = modal.querySelector('[data-field="path"]')
+      const topicInput = modal.querySelector('[data-field="topic"]')
+      const storageSelect = modal.querySelector('[data-field="storage"]')
+      pathInput.value = '"C:\\not-a-pdf.txt"'
+      await pathInput.emit('input')
+      await modal.querySelector('[data-modal-confirm]').emit('click')
+      const errBox = modal.querySelector('.input-modal-error')
+      assert.equal(errBox.hidden, false, '非 .pdf 路径应显示行内校验错误')
+      assert.match(errBox.textContent, /\.pdf/)
+      assert.ok(document.querySelector('[data-input-modal]'), '校验失败时模态框保持打开')
+
+      pathInput.value = '  "' + singlePdf + '"  '
+      await pathInput.emit('input')
+      topicInput.value = 'PromptImportTopic'
+      await topicInput.emit('input')
+      storageSelect.value = 'copy'
+      await storageSelect.emit('change')
+      await modal.querySelector('[data-modal-confirm]').emit('click')
+      await importPending
+      await settle()
+      assert.equal(document.querySelector('[data-input-modal]'), null, '提交成功后模态框应关闭')
+      const importedPaper = pb.state.papers.find((p) => p.topics?.includes('PromptImportTopic'))
+      assert.ok(importedPaper, '带引号路径与分类应通过 library.importPath 成功入库')
+    })
+
+    await check('UI：双语/并排宽度放宽、三轨 readerColumns 与右侧批注栏（对照+原文页）完整闭环', async () => {
+      const cssSource = await fsp.readFile(new URL('../assets/app/style.css', import.meta.url), 'utf8')
+      assert.match(cssSource, /\.compare\s*\{[^}]*max-width:\s*1040px/, '.compare 宽度应放宽至 1040px')
+      assert.match(cssSource, /\.compare\.side-by-side\s*\{[^}]*max-width:\s*1360px/, '.compare.side-by-side 宽度应放宽至 1360px')
+      assert.match(cssSource, /\.comments-drawer\s*\{/, 'style.css 应定义 .comments-drawer 样式')
+      assert.match(cssSource, /\.comments-composer-colors\s+\.floating-dot\.active\s*\{/, 'style.css 应定义选中色点 .floating-dot.active 样式')
+      assert.match(cssSource, /\.modal\.input-modal\s*\{/, 'style.css 应定义 .input-modal 样式')
+
+      assert.equal(pb.readerColumns({ outline: 200, comments: 320 }, { outlineOpen: true, commentsOpen: true }), '200px 6px minmax(0,1fr) 6px 320px')
+      assert.equal(pb.readerColumns({ outline: 200, comments: 320 }, { outlineOpen: false, commentsOpen: true }), 'minmax(0,1fr) 6px 320px')
+      assert.equal(pb.readerColumns({ outline: 200, comments: 320 }, { outlineOpen: true, commentsOpen: false }), '200px 6px minmax(0,1fr)')
+
+      await pb.openPaper(paperId)
+      await settle()
+      assert.equal(pb.state.layout.commentsOpen, true, '1280px 宽屏首次应默认展开批注栏')
+      assert.ok(document.querySelector('.comments-drawer'), '对照视图应渲染右侧批注栏')
+      assert.ok(document.getElementById('split-comments'), '批注栏应带有可拖拽分隔条 #split-comments')
+      assert.ok(document.querySelector('[data-pane="comments"]')?.classList.contains('active'), '顶栏批注按钮应处于激活态')
+
+      // 验证右侧分隔条键盘方向：ArrowLeft 变宽、ArrowRight 变窄
+      const beforeW = pb.state.layout.comments
+      await document.getElementById('split-comments').emit('keydown', { key: 'ArrowLeft' })
+      assert.equal(pb.state.layout.comments, beforeW + 16, '右侧批注栏按左箭头应变宽')
+      await document.getElementById('split-comments').emit('keydown', { key: 'ArrowRight' })
+      assert.equal(pb.state.layout.comments, beforeW, '右侧批注栏按右箭头应变窄')
+
+      // 整段批注（startOffset=0, endOffset=0, 无 prefix/suffix）不在段首插行内气泡，而在段落显示 .para-comment-pill 与右侧卡片
+      const p2 = paragraphs[1]
+      const paraCommentBtn = document.querySelector('[data-para-comment="' + p2.hash + '"]')
+      assert.ok(paraCommentBtn, '段落工具栏应提供批注入口')
+      await paraCommentBtn.emit('click')
+      const composerText = document.querySelector('.comments-composer [data-composer-field="text"]')
+      assert.ok(composerText, '点段落批注应打开内联编辑器')
+      composerText.value = '整段批注：核心公式直觉'
+      await composerText.emit('input')
+      await document.querySelector('[data-composer-save]').emit('click')
+      await settle()
+      const p2El = document.getElementById('para-p2')
+      assert.equal(p2El.querySelector('.para-orig .ann-bubble'), null, '整段批注绝不在段首注入突兀的行内气泡')
+      assert.match(p2El.querySelector('.para-comment-pill')?.textContent || '', /批注 1/, '有批注段落应常显批注计数胶囊')
+      assert.match(document.querySelector('.comments-drawer')?.textContent || '', /整段批注：核心公式直觉/)
+
+      // 章节标题旁快捷按钮新建章节笔记
+      const secBtn = document.querySelector('[data-sec-note="s1"]')
+      assert.ok(secBtn, '章节标题应提供节笔记入口')
+      await secBtn.emit('click')
+      const secMd = document.querySelector('.comments-composer [data-composer-field="text"]')
+      secMd.value = '第一节关键推导总结'
+      await secMd.emit('input')
+      await document.querySelector('[data-composer-save]').emit('click')
+      await settle()
+      assert.match(document.querySelector('.comments-drawer')?.textContent || '', /第一节关键推导总结/)
+
+      // 切到原文页：批注栏继续存在，可通过「✍ 本页笔记」保存 scope='page' 的页面笔记并读回验证
+      await document.querySelector('[data-tab="page"]').emit('click')
+      await settle()
+      assert.ok(document.querySelector('.comments-drawer'), '原文页也必须展示右侧批注栏')
+      const pageNoteBtn = document.getElementById('page-note-btn')
+      assert.ok(pageNoteBtn, '原文页工具栏应提供「✍ 本页笔记」入口')
+      await pageNoteBtn.emit('click')
+      const pageMd = document.querySelector('.comments-composer [data-composer-field="text"]')
+      pageMd.value = '第一页图表与版面笔记'
+      await pageMd.emit('input')
+      await document.querySelector('[data-composer-save]').emit('click')
+      await settle()
+      const listedNotes = (await rpcCall(baseUrl, 'studyNotes.list', { id: paperId })).studyNotes
+      const pageNote = listedNotes.find((n) => n.markdown.includes('第一页图表与版面笔记'))
+      assert.ok(pageNote, '页面笔记应持久化到数据库')
+      assert.equal(pageNote.scope, 'page', '页面笔记 scope 必须精确保存为 page')
+      assert.match(document.querySelector('.comments-drawer')?.textContent || '', /第一页图表与版面笔记/)
+
+      // 切到笔记页签，测试内置弹窗新建页面笔记（替代旧双 window.prompt）
+      await document.querySelector('[data-tab="notes"]').emit('click')
+      await settle()
+      const newNoteBtn = document.querySelectorAll('button').find((b) => b.textContent === '＋ 新建笔记')
+      assert.ok(newNoteBtn)
+      const noteModalPending = newNoteBtn.emit('click')
+      await settle()
+      const noteModal = document.querySelector('[data-input-modal]')
+      assert.ok(noteModal, '新建笔记应弹出合并后的单弹窗')
+      noteModal.querySelector('[data-field="title"]').value = '弹窗页面总结'
+      noteModal.querySelector('[data-field="scope"]').value = 'page'
+      noteModal.querySelector('[data-field="markdown"]').value = '- 弹窗写入的页面笔记'
+      await noteModal.querySelector('[data-modal-confirm]').emit('click')
+      await noteModalPending
+      await settle()
+      const afterModalNotes = (await rpcCall(baseUrl, 'studyNotes.list', { id: paperId })).studyNotes
+      const modalPageNote = afterModalNotes.find((n) => n.title === '弹窗页面总结')
+      assert.equal(modalPageNote?.scope, 'page', '笔记页签弹窗应支持 scope=page 落盘')
+
+      // 验证编辑 paper 级研读笔记不会将 scope 降级为 section
+      const paperScoped = (await rpcCall(baseUrl, 'studyNotes.save', {
+        id: paperId,
+        note: { id: 'sn-paper-keep', title: '全篇核心结论', scope: 'paper', page: 1, markdown: '初版全篇总结' },
+      })).studyNotes
+      pb.state.studyNotes = paperScoped
+      await document.querySelector('[data-tab="compare"]').emit('click')
+      await settle()
+      await document.querySelector('[data-comments-filter="all"]').emit('click')
+      const paperCard = document.querySelector('.comment-card[data-comment-id="sn-paper-keep"]')
+      assert.ok(paperCard, '全篇筛选下应显示 paper 级研读笔记')
+      await paperCard.querySelectorAll('button').find((b) => b.textContent === '编辑').emit('click')
+      assert.match(document.querySelector('.comments-composer-target')?.textContent || '', /全篇笔记/, '编辑全篇笔记时标题标签应保持全篇笔记')
+      const editMd = document.querySelector('.comments-composer [data-composer-field="text"]')
+      editMd.value = '修订版全篇总结'
+      await editMd.emit('input')
+      await document.querySelector('[data-composer-save]').emit('click')
+      await settle()
+      const afterEdit = (await rpcCall(baseUrl, 'studyNotes.list', { id: paperId })).studyNotes.find((n) => n.id === 'sn-paper-keep')
+      assert.equal(afterEdit?.scope, 'paper', '在右侧批注栏编辑 paper 笔记不得把 scope 降级为 section')
+      assert.equal(afterEdit?.markdown, '修订版全篇总结')
+
+      // 验证收起与持久化记忆
+      await document.querySelector('[data-comments-close]').emit('click')
+      assert.equal(pb.state.layout.commentsOpen, false)
+      assert.equal(document.querySelector('.comments-drawer'), null)
+      assert.equal(JSON.parse(ls.get('pb.layout.v1')).commentsOpen, false, '手动收起批注栏应持久化到 localStorage')
     })
     await check('library.importDir：保留 500 文件上限，恰好 500 份与仍有剩余文件可区分', async () => {
       const root = path.join(dataRoot, 'file-cap')

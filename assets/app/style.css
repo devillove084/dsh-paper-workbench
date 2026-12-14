@@ -539,14 +539,14 @@ button.ai-chip:hover:not(:disabled) {
 .compare-scroll { flex: 1; overflow: auto; min-height: 0; }
 
 .compare {
-  max-width: 800px;
+  max-width: 1040px;
   margin: 0 auto;
-  padding: 28px 34px 104px;
+  padding: 28px 36px 104px;
   line-height: 1.8;
 }
 .compare.side-by-side {
-  max-width: 1180px;
-  padding: 24px 28px 104px;
+  max-width: 1360px;
+  padding: 24px 32px 104px;
 }
 
 .sec-head {
@@ -2774,4 +2774,445 @@ body.ui-dark .ann-insert-chip { background: rgba(91, 33, 182, 0.32); color: #ddd
 .classify-foot {
   padding-top: 4px;
   border-top: 1px solid var(--line);
+}
+
+/* ---------------- 统一无障碍输入弹窗（替代 window.prompt） ---------------- */
+
+.overlay.input-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  align-items: center;
+  padding: 20px 16px;
+}
+.modal.input-modal {
+  width: min(520px, 92vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0 20px;
+}
+.input-modal .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 0 6px;
+}
+.input-modal-desc {
+  margin: 0 0 2px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.input-modal .field {
+  margin-bottom: 2px;
+}
+.input-modal .field input,
+.input-modal .field textarea,
+.input-modal .field select {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+}
+.input-modal .field textarea {
+  resize: vertical;
+  min-height: 84px;
+  line-height: 1.55;
+}
+.input-modal .field input:focus,
+.input-modal .field textarea:focus,
+.input-modal .field select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.input-modal .field-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.input-modal .field-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+  padding: 4px 0;
+}
+.input-modal .field-check input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.input-modal-error {
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.modal .modal-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 9;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 11px 0 14px;
+  background: var(--bg-raised);
+  border-top: 1px solid var(--line);
+}
+
+/* ---------------- 顶栏批注徽标 & 段落/章节批注入口 ---------------- */
+
+.topbar-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sec-note-btn {
+  margin-left: auto;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  background: var(--bg-soft);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.sec-head:hover .sec-note-btn,
+.sec-head:focus-within .sec-note-btn,
+.sec-note-btn.has-notes,
+.sec-note-btn:focus-visible {
+  opacity: 1;
+}
+.sec-note-btn.has-notes {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+.sec-note-btn:hover {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: var(--accent-soft);
+}
+
+.para-tool-btn.has-comments {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.para-comment-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.para-comment-pill:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* ---------------- 右侧可收起/拖宽批注评论栏 ---------------- */
+
+.comments-drawer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: var(--bg-raised);
+  border-left: 1px solid var(--line);
+  overflow: hidden;
+}
+.comments-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-raised);
+  flex: 0 0 auto;
+}
+.comments-head-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.comments-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comments-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+}
+.comments-filter button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.comments-filter button.active {
+  background: var(--bg-raised);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.comments-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-soft);
+  flex: 0 0 auto;
+}
+.comments-composer-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.comments-composer-target {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comments-composer-quote {
+  padding: 5px 8px;
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  max-height: 54px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.comments-composer-colors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.comments-composer-colors .floating-dot.active {
+  box-shadow: 0 0 0 2px var(--bg-soft), 0 0 0 4px var(--accent);
+  transform: scale(1.12);
+}
+.comments-composer input,
+.comments-composer textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+.comments-composer textarea {
+  resize: vertical;
+  min-height: 76px;
+  line-height: 1.5;
+}
+.comments-composer input:focus,
+.comments-composer textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.comments-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.comments-composer-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.comments-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.comments-empty {
+  padding: 20px 12px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--bg-soft);
+}
+.comment-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--bg-soft);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.comment-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: var(--bg);
+}
+.comment-card.c-yellow { border-left-color: #eab308; }
+.comment-card.c-blue { border-left-color: #3b82f6; }
+.comment-card.c-green { border-left-color: #22c55e; }
+.comment-card.c-pink { border-left-color: #ec4899; }
+.comment-card.c-purple { border-left-color: #a855f7; }
+.comment-card.is-focused {
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  border-color: var(--accent);
+}
+.comment-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  min-width: 0;
+}
+.comment-card-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.comment-card-loc {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+.comment-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.4;
+}
+.comment-card-quote {
+  padding: 4px 7px;
+  border-left: 2px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  cursor: pointer;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.comment-card-body {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.comment-card-body.markdown {
+  white-space: normal;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  text-align: left;
+  line-height: 1.55;
+}
+.comment-card-body.markdown p,
+.comment-card-body.markdown ul,
+.comment-card-body.markdown ol {
+  margin: 4px 0;
+}
+.comment-card-body.markdown ul,
+.comment-card-body.markdown ol {
+  padding-left: 18px;
+}
+.comment-card-body.markdown > :first-child { margin-top: 0; }
+.comment-card-body.markdown > :last-child { margin-bottom: 0; }
+.comment-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 2px;
+}
+.comment-card-actions button {
+  padding: 2px 7px;
+  font-size: 11px;
 }
