@@ -2510,3 +2510,12 @@
 - 调度复核发现 B 路就绪预检在守卫拒绝后提前启动，08:19:53–08:20:42 UTC 共 7 个回合重叠，超过 6 个会话的上限。两路正式巡检各自通过守卫后先后执行，均已结束并释放槽位。上次账本日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 于 2026-12-13T17:48:15Z 合入，本轮距上次合入不足 24 小时。
 
 <!-- loop-v4-open:open-20261214T074016Z result:NEW_FINDING issue:371 -->
+
+## Open213 · 2026-12-14T11:33:33Z · INCOMPLETE / DISPATCH_DEFERRED
+
+- 固定 `origin/dev` 为 `4370b5e634f0501eff3642b2dcb84e3f64d5e220`，tree `c44ad10027b12a468ce3d248a9c128153270ea97`。[CI 49273507845](https://github.com/qianxi-00/dsh-paper-workbench/actions/runs/49273507845) 六项均通过。
+- 在线守卫首次检查和三次重试均报 7/6。首次完整快照含 7 个运行中的会话。派发前复核降至 6/6，Leader 登记成功。`open-a` 和 `open-b` 均为 `NOT_DISPATCHED`，两路产品巡检顺延。本轮无候选指纹，新增 Issue 0。
+- 已核对全部 150 个 Issue（63 开放、87 关闭，其中 79 个已关闭且带 `fixed-in-dev`，`needs-human` 共 0）、126 条 Issue 评论、#78 的 7 项、#87、8 个开放 PR 及 `dev` 和 `agent/loop-memory` 两支的账本与教训。
+- 上次账本日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 于 2026-12-13T17:48:15Z 合入，至 2026-12-14T17:48:15Z 满 24 小时。本轮仅追加滚动账本。
+
+<!-- loop-v4-open:open-20261214T113333Z result:INCOMPLETE -->
