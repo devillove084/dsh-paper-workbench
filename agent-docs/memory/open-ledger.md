@@ -2500,3 +2500,13 @@
 - 上次账本日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 于 2026-12-13T17:48:15Z 合入，至 2026-12-14T17:48:15Z 满 24 小时。本轮仅追加滚动账本。
 
 <!-- loop-v4-open:open-20261214T093333Z result:INCOMPLETE -->
+
+## Open209 · 2026-12-14T07:40:16Z · 两项 P2 · [#371](https://github.com/qianxi-00/dsh-paper-workbench/issues/371)
+
+- 两路固定 `dev@45c3f32ab65710e6d60f685ff981dd2c1b7d38bf`，tree `6d9716c83651d7c1ffa44e61e7d3d2ef6358e491`。[CI 49236720527](https://github.com/qianxi-00/dsh-paper-workbench/actions/runs/49236720527) 六项通过。巡检期间 dev 前移至 `2edffc97`，复现计数取固定提交。
+- A · OPEN · `rag-first-document-build-leaves-import-index-empty`。新导入 PDF 首次打开已有两段正文，单篇可查，全库 doc/all 与 Agent 均为零命中。更新页码、重开和新进程仍漏检，手动重建索引后均恢复。SQLite FTS5 和 JSON BM25 共 224 条断言通过、30 条失败，原检索图谱专项 12/12 通过。使用内存文件和模拟进程传输，物理磁盘与真实 PDF 子进程待验。
+- B · OPEN · `reader-selection-translation-failed-stream-saves-partial`。划词精译返回首段后中断，用户仍可复制并保存缺少限定语的残句，两库重开可见。两轮各 56 条通过、16 条失败、0 跳过，失败均集中于首段后中断。使用阅读器 DOM/VM、合成模型和剪贴板，真实 DSH、浏览器、在线模型、取消与网络断流待验。
+- 建单前核对 149 个 Issue（62 开放、87 关闭，含 79 个关闭且带 `fixed-in-dev`，`needs-human` 为 0）、125 条 Issue 评论、6 个开放 PR、#78 七项、#87 及两支账本与教训。#223 为批注清除，#233 为重建读取失败，#278 为清空检索后的旧回包，#315 为用量统计。两条指纹 `v4 dedupe` 均首次登记，共建 1 单。
+- 调度复核发现 B 路就绪预检在守卫拒绝后提前启动，08:19:53–08:20:42 UTC 共 7 个回合重叠，超过 6 个会话的上限。两路正式巡检各自通过守卫后先后执行，均已结束并释放槽位。上次账本日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 于 2026-12-13T17:48:15Z 合入，本轮距上次合入不足 24 小时。
+
+<!-- loop-v4-open:open-20261214T074016Z result:NEW_FINDING issue:371 -->
