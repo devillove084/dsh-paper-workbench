@@ -2370,6 +2370,13 @@ async function loadLibrary() {
     const value = await rpc('library.list')
     state.papers = value.items || []
     state.topics = value.topics || []
+    // 按完整文库校准选择，保留搜索和折叠分组隐藏的论文。
+    if (state.picked.size) {
+      const libraryIds = new Set(state.papers.map(paper => paper.id))
+      for (const id of state.picked) {
+        if (!libraryIds.has(id)) state.picked.delete(id)
+      }
+    }
     if (state.current) {
       const fresh = state.papers.find((paper) => paper.id === state.current.meta.id)
       if (fresh) state.current.meta = fresh
