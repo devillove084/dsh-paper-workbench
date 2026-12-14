@@ -73,6 +73,7 @@ const state = {
   compareAnchor: null, // 对照页视口顶锚定段落 { key, offset }，避免 content-visibility 估计高度漂移
   pageScrollTop: 0, // 原文连续滚动的位置（切页签/重绘后还原）
   pendingPage: 0, // 重绘后要滚到的页码（跳转/缩放时用）
+  pageNavigation: 0, // 页码输入、用户滚动及阅读生命周期共用的导航代次
   pageObserver: null,
   pageSpy: null,
   blocks: [],
@@ -500,11 +501,29 @@ function fmtAuthors(authors) {
   return authors.length > 3 ? authors.slice(0, 3).join(', ') + ' 等' : authors.join(', ')
 }
 
-function copyText(text) {
-  navigator.clipboard?.writeText(text).then(
-    () => toast('已复制'),
-    () => toast('复制失败'),
-  )
+function showManualCopy(text) {
+  const field = h('textarea', { rows: 12, readonly: true, value: text, 'aria-label': '待复制的完整内容' })
+  const panel = h('div', { class: 'overlay' }, h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '手动复制内容' },
+    h('p', {}, '自动复制失败。请选中下方完整内容，按 Ctrl+C 或 Command+C 手动复制；也可关闭后重试。'),
+    field, h('button', { type: 'button', onclick: () => panel.remove() }, '关闭手动复制')))
+  document.body.append(panel)
+  field.focus()
+  field.select?.()
+}
+
+async function copyText(text, success = '已复制') {
+  const content = String(text ?? '')
+  try {
+    if (typeof navigator.clipboard?.writeText !== 'function') throw new Error('剪贴板不可用')
+    toast('正在复制，请稍候…')
+    await navigator.clipboard.writeText(content)
+    toast(success)
+    return true
+  } catch {
+    toast('复制失败：请允许剪贴板权限后重试，或在内容框中手动复制')
+    showManualCopy(content)
+    return false
+  }
 }
 
 function clampNumber(value, min, max, fallback) {
@@ -741,6 +760,10 @@ function loadSession() {
 }
 
 let sessionSaveTimer = 0
+let sessionSavePreferences = false
+function hasSessionPreferences(patch) {
+  return ['paperId', 'layout', 'expanded', 'readerAi', 'dark', 'uiTheme', 'onlineNavCollapsed'].some((k) => Object.hasOwn(patch, k))
+}
 function saveSession(patch = {}, opts = {}) {
   if (sessionRestoring) return
   const meta = state.current && state.current.meta
@@ -771,7 +794,7 @@ function saveSession(patch = {}, opts = {}) {
   }
   // 同时写一份到插件自己的数据目录：桌面端重启后端口会变，localStorage 按站点隔离会丢，
   // 服务端这份能让「退出再进」跨重启也回到原处。
-  const hasPrefPatch = ['paperId', 'layout', 'expanded', 'readerAi', 'dark', 'uiTheme', 'onlineNavCollapsed'].some((k) => Object.hasOwn(patch, k))
+  const hasPrefPatch = opts.preferences || hasSessionPreferences(patch)
   if (state.current || hasPrefPatch) {
     const remoteState = {
       paperId: next.paperId,
@@ -825,12 +848,15 @@ function pickSession(local, remote) {
   return remoteTime > localTime ? remote : local
 }
 
-/** 滚动很密，别每帧写 localStorage。 */
-function saveSessionSoon(extra) {
+/** 调用方已更新 state：只合并保存意图，到期读取当前快照，不能重放旧论文/旧偏好补丁。 */
+function saveSessionSoon(extra = {}) {
+  sessionSavePreferences ||= hasSessionPreferences(extra)
   if (sessionSaveTimer) return
   sessionSaveTimer = setTimeout(() => {
     sessionSaveTimer = 0
-    saveSession(extra)
+    const preferences = sessionSavePreferences
+    sessionSavePreferences = false
+    saveSession({}, { preferences })
   }, 400)
 }
 
@@ -1867,7 +1893,7 @@ function chatContext(extra = {}) {
   }
 }
 
-async function sendChat(content, context = {}) {
+async function sendChat(content, context = {}, replaceBranch = null) {
   if (NATIVE_READER) return askNative(content, context)
   const text = String(content || '').trim()
   if (!text) return
@@ -1883,7 +1909,13 @@ async function sendChat(content, context = {}) {
     .filter((message) => message.role === 'user' || message.role === 'assistant')
     .map((message) => ({ role: message.role, content: message.content }))
   history.push({ role: 'user', content: text })
-  state.chat.messages.push({ role: 'user', content: text, context })
+  const userMessage = { role: 'user', content: text, context }
+  if (replaceBranch) {
+    userMessage.id = replaceBranch.replaceFromId
+    userMessage.replaceFromId = replaceBranch.replaceFromId
+    userMessage.expectedTailId = replaceBranch.expectedTailId
+  }
+  state.chat.messages.push(userMessage)
   const assistant = { role: 'assistant', content: '', model: '', streaming: true }
   state.chat.messages.push(assistant)
   state.chat.busy = true
@@ -1897,6 +1929,7 @@ async function sendChat(content, context = {}) {
     messages: history,
     context,
     scope: context.scope === 'paper' ? 'paper' : 'section',
+    ...(replaceBranch ? replaceBranch : {}),
   }
   const model = (state.aiConfig && state.aiConfig.chatModel) || null
   if (model && model.provider && model.model) body.model = model
@@ -1912,6 +1945,12 @@ async function sendChat(content, context = {}) {
         done(data) {
           if (data && typeof data.text === 'string') assistant.content = data.text
           assistant.model = (data && data.model) || ''
+          if (data && data.userMessageId) userMessage.id = data.userMessageId
+          if (data && data.assistantMessageId) assistant.id = data.assistantMessageId
+          if (replaceBranch && data?.userMessageId && data?.assistantMessageId && data?.historySaved !== false) {
+            delete userMessage.replaceFromId
+            delete userMessage.expectedTailId
+          }
           if (data?.historySaved === false && state.chat.abort === controller) {
             state.chat.error = '这次问答未保存。关闭页面前请复制回答。'
           }
@@ -2014,8 +2053,22 @@ async function regenerate(fromIndex) {
   }
   if (lastUser < 0) return
   const previous = messages[lastUser]
+  const replaceFromId = previous.replaceFromId || previous.id
+  let replaceBranch = null
+  if (replaceFromId) {
+    const currentTail = messages
+      .filter((message) => (message.role === 'user' || message.role === 'assistant') && message.id)
+      .at(-1)
+    const expectedTailId = previous.expectedTailId || (currentTail && currentTail.id)
+    if (!expectedTailId) {
+      state.chat.error = '无法确认当前对话历史，请重新打开后再生成。'
+      render()
+      return
+    }
+    replaceBranch = { replaceFromId, expectedTailId }
+  }
   state.chat.messages = messages.slice(0, lastUser)
-  sendChat(previous.content, previous.context || chatContext())
+  sendChat(previous.content, previous.context || chatContext(), replaceBranch)
 }
 
 function aiReadyHint() {
@@ -2082,6 +2135,8 @@ async function openPaper(id, options = {}) {
   // 请求代次：快速切论文时，旧请求（library.get / pdf.text / doc.get / chat.get）可能后回来，
   // 每个 await 之后都对一次代次，对不上就整段丢弃（不写 state、不 render、不 saveSession）。
   const seq = ++state.openSeq
+  state.pageNavigation += 1
+  state.pendingPage = 0
   let loaded = false
   abortPaperWork()
   stopLayoutPoll()
@@ -2096,7 +2151,7 @@ async function openPaper(id, options = {}) {
     state.current = value
     loaded = true
     const wantedPage = restore && Number(restore.page) > 0 ? Number(restore.page) : value.meta.lastReadPage || 1
-    state.page = Math.max(1, Math.min(wantedPage, value.meta.pageCount || 1))
+    state.page = normalizePage(wantedPage, value.meta.pageCount || 1)
     state.pageInfo = null
     state.blocks = []
     state.card = null
@@ -2211,21 +2266,32 @@ async function openPaper(id, options = {}) {
   }
 }
 
+/** 页码输入与历史位置统一截去小数，再限幅；请求、显示和持久化共享同一整数。 */
+function normalizePage(page, total) {
+  const value = Number(page)
+  const integer = Number.isFinite(value) ? Math.trunc(value) : 1
+  const limit = Number.isSafeInteger(total) && total > 0 ? total : Number.MAX_SAFE_INTEGER
+  return Math.max(1, Math.min(integer, limit))
+}
+
 /** 取一页页图/文本块；不负责 render，调用方决定何时重绘（避免打开论文时闪屏多次）。 */
-async function loadPage(page, seq) {
+async function loadPage(page, seq = state.openSeq) {
   if (!state.current) return
   const meta = state.current.meta
-  // seq 由 openPaper 传入：await 回来时论文已经换掉，就别再往新论文上写旧页的数据
-  const stale = () => (seq !== undefined && seq !== state.openSeq) || !state.current || state.current.meta.id !== meta.id
+  const navigation = ++state.pageNavigation
+  const tab = state.tab
+  const stale = () => navigation !== state.pageNavigation || seq !== state.openSeq || state.tab !== tab || state.current?.meta.id !== meta.id
   const total = meta.pageCount || 0
-  state.page = Math.max(1, Math.min(Number(page) || 1, total || Number(page) || 1))
+  let target = normalizePage(page, total)
+  state.page = target
+  state.pendingPage = target
   try {
-    const text = await rpc('pdf.text', { id: meta.id, pages: [state.page] })
+    const text = await rpc('pdf.text', { id: meta.id, pages: [target] })
     if (stale()) return
     const pageData = (text.pages || [])[0]
     if (pageData) {
       state.pageInfo = { w: pageData.w, h: pageData.h }
-      state.pageDims[state.page] = { w: pageData.w, h: pageData.h }
+      state.pageDims[target] = { w: pageData.w, h: pageData.h }
       state.blocks = pageData.blocks || []
     } else {
       state.pageInfo = null
@@ -2235,18 +2301,21 @@ async function loadPage(page, seq) {
     if (stale()) return
     if (info && info.pages) {
       meta.pageCount = info.pages
-      state.page = Math.min(state.page, info.pages)
+      target = Math.min(target, info.pages)
+      state.page = target
     }
-    await rpc('library.update', { id: meta.id, patch: { lastReadPage: state.page } }).catch(() => {})
+    await rpc('library.update', { id: meta.id, patch: { lastReadPage: target } }).catch(() => {})
     if (stale()) return
     saveSessionSoon({ page: state.page })
     // 连续滚动视图：重绘后滚到这一页（打开论文、跳转、搜索命中都靠它定位）
-    state.pendingPage = state.page
+    state.pendingPage = target
+    return true
   } catch (error) {
     if (stale()) return
     state.blocks = []
     state.pageInfo = null
     toast('取文本层失败：' + error.message)
+    return true
   }
 }
 
@@ -2339,6 +2408,7 @@ async function loadChat(id, seq) {
     const value = await rpc('chat.get', { id })
     if (stale()) return
     state.chat.messages = (value.messages || []).map((message) => ({
+      id: message.id,
       role: message.role,
       content: message.content,
       model: message.model || '',
@@ -2497,6 +2567,11 @@ function render(force = false) {
   }
   const compareEl = document.querySelector('.compare-scroll')
   const pageEl = document.querySelector('.page-scroll')
+  // 阅读桥、搜索和标注也会直接切页签，统一取消离开的原文加载。
+  if (pageEl && state.tab !== 'page') {
+    state.pageNavigation += 1
+    state.pendingPage = 0
+  }
   if (pendingScrollReset) {
     state.compareScrollTop = 0
     state.compareAnchor = null
@@ -3466,6 +3541,10 @@ function renderTopbar() {
 }
 
 function switchTab(key) {
+  if (key !== state.tab) {
+    state.pageNavigation += 1
+    state.pendingPage = 0
+  }
   const compareEl = document.querySelector('.compare-scroll')
   if (compareEl) {
     state.compareScrollTop = compareEl.scrollTop
@@ -3478,7 +3557,7 @@ function switchTab(key) {
     loadCard().then(() => render())
   }
   if (key === 'page' && state.current && !state.pageInfo) {
-    loadPage(state.page).then(() => render())
+    loadPage(state.page).then(loaded => { if (loaded) render() })
   }
   if (key === 'formulas' && state.current) {
     void loadFormulas(state.formulas.query)
@@ -3642,7 +3721,7 @@ function jumpToSection(section) {
     saveSessionSoon()
     paintOutlineActive()
   } else if (state.tab === 'page') {
-    loadPage(section.page || 1).then(() => render())
+    loadPage(section.page || 1).then(loaded => { if (loaded) render() })
   }
 }
 
@@ -4862,11 +4941,11 @@ function renderParagraph(paragraph) {
 function jumpToPage(page) {
   // 引用 [p.N]、目录跳转、搜索命中都走这里：切到原文页并滚到那一页
   const total = (state.current && state.current.meta && state.current.meta.pageCount) || 0
-  const target = Math.max(1, Math.min(Number(page) || 1, total || Number(page) || 1))
+  const target = normalizePage(page, total)
   state.tab = 'page'
   state.page = target
   state.pendingPage = target
-  loadPage(target).then(() => render(true))
+  loadPage(target).then(loaded => { if (loaded) render(true) })
 }
 
 function renderDocMissing() {
@@ -5383,8 +5462,47 @@ function setupPageScroll(stage) {
   if (state.pageSpy) state.pageSpy.disconnect()
   if (typeof IntersectionObserver !== 'function') return
   const meta = state.current && state.current.meta
+  const seq = state.openSeq
+  let navigation = state.pageNavigation
+  const current = () => seq === state.openSeq && state.current?.meta.id === meta?.id && state.tab === 'page' && document.querySelector('.page-scroll') === stage
+  let lastVisiblePage = state.page
+  const pageAtReadingLine = () => {
+    const viewport = stage.getBoundingClientRect()
+    if (!Number.isFinite(viewport.top) || !Number.isFinite(viewport.height) || viewport.height <= 0) return lastVisiblePage
+    const line = viewport.top + viewport.height / 2
+    let nearestPage = 0
+    let nearestDistance = Infinity
+    for (const wrap of stage.querySelectorAll('.page-wrap')) {
+      const page = Number(wrap.getAttribute('data-page'))
+      const rect = wrap.getBoundingClientRect()
+      if (!Number.isSafeInteger(page) || page < 1 || !Number.isFinite(rect.top) || !Number.isFinite(rect.bottom)) continue
+      const distance = line < rect.top ? rect.top - line : line > rect.bottom ? line - rect.bottom : 0
+      if (distance === 0) return page
+      if (distance < nearestDistance) {
+        nearestPage = page
+        nearestDistance = distance
+      }
+    }
+    return nearestPage || lastVisiblePage
+  }
+  const commitPage = page => {
+    if (!current() || state.pageSpy !== spy || !Number.isSafeInteger(page) || page < 1) return
+    lastVisiblePage = page
+    state.pendingPage = 0
+    if (state.page !== page) {
+      state.page = page
+      const input = document.querySelector('.pager input')
+      if (input) input.value = String(page)
+      const label = document.querySelector('.statusbar .cur-page')
+      if (label) label.textContent = '第 ' + page + ' 页'
+      state.native.blockId = ''
+      notifyReaderState()
+    }
+    saveSessionSoon({ page })
+  }
   const loader = new IntersectionObserver(
     (entries) => {
+      if (!current() || state.pageObserver !== loader) return
       for (const entry of entries) {
         if (!entry.isIntersecting) continue
         const img = entry.target.querySelector('img[data-src]')
@@ -5402,18 +5520,16 @@ function setupPageScroll(stage) {
   )
   const spy = new IntersectionObserver(
     (entries) => {
+      // disconnect() 不撤回已经排队的通知；旧 DOM / 旧导航的通知没有写权限。
+      if (!current() || state.pageSpy !== spy || navigation !== state.pageNavigation) return
       for (const entry of entries) {
         if (!entry.isIntersecting) continue
         const page = Number(entry.target.getAttribute('data-page'))
-        if (!page || page === state.page) continue
-        state.page = page
-        const input = document.querySelector('.pager input')
-        if (input) input.value = String(page)
-        const label = document.querySelector('.statusbar .cur-page')
-        if (label) label.textContent = '第 ' + page + ' 页'
-        state.native.blockId = ''
-        notifyReaderState()
-        saveSessionSoon({ page })
+        if (!page) continue
+        lastVisiblePage = page
+        if (page === state.page) continue
+        navigation = ++state.pageNavigation
+        commitPage(page)
       }
     },
     { root: stage, rootMargin: '-45% 0px -45% 0px' },
@@ -5424,9 +5540,21 @@ function setupPageScroll(stage) {
   }
   state.pageObserver = loader
   state.pageSpy = spy
+  // 主动滚动可以取消尚未完成的页码加载，不等网络回包才交还控制权。
+  for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
+    stage.addEventListener(type, () => {
+      if (!current() || state.pageSpy !== spy) return
+      const page = state.pendingPage ? pageAtReadingLine() : 0
+      spy.takeRecords?.()
+      navigation = ++state.pageNavigation
+      state.pendingPage = 0
+      if (page) commitPage(page)
+    }, { passive: true })
+  }
   stage.addEventListener(
     'scroll',
     () => {
+      if (!current() || state.pageSpy !== spy) return
       state.pageScrollTop = stage.scrollTop
       saveSessionSoon()
     },
@@ -5456,7 +5584,7 @@ function renderPagePane() {
         h('input', {
           type: 'text',
           value: state.page,
-          title: '输入页码跳到该页',
+          title: '输入页码跳到该页（小数取整数部分）',
           onchange: (event) => jumpToPage(Number(event.target.value) || 1),
         }),
         h('span', { class: 'muted' }, '/ ' + (total || '?')),
@@ -5546,7 +5674,7 @@ function renderPagePane() {
           return
         }
         state.page = value.hits[0].page
-        loadPage(value.hits[0].page).then(() => render())
+        loadPage(value.hits[0].page).then(loaded => { if (loaded) render() })
         toast('共 ' + value.hits.length + ' 处命中，已跳到第 ' + value.hits[0].page + ' 页')
       })
       .catch((error) => toast(error.message))
@@ -5600,20 +5728,23 @@ function explainPage() {
 
 // ---------------------------------------------------------------- 笔记 / 卡片
 
-function triggerDownload(filename, content, mime = 'text/plain;charset=utf-8') {
+async function triggerDownload(filename, content, mime = 'text/plain;charset=utf-8') {
+  let url, a
   try {
-    const blob = new Blob([String(content || '')], { type: mime })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
+    const blob = new Blob([String(content ?? '')], { type: mime })
+    url = URL.createObjectURL(blob)
+    a = document.createElement('a')
     a.href = url
     a.download = filename || 'export.txt'
     document.body.append(a)
     a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    toast('已发起文件下载：' + (filename || 'export.txt'))
+    return 'download'
   } catch {
-    copyText(String(content || ''))
-    toast('已复制到剪贴板（当前环境不支持直接下载）')
+    return await copyText(content, '已复制到剪贴板（当前环境不支持直接下载）') ? 'clipboard' : 'failed'
+  } finally {
+    a?.remove()
+    if (url) setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 }
 
@@ -5621,8 +5752,7 @@ async function exportPaperMarkdown(includeTrans = true) {
   if (!state.current) return
   try {
     const res = await rpc('paper.exportMarkdown', { id: state.current.meta.id, includeTrans })
-    triggerDownload(res.filename || state.current.meta.id + '-notes.md', res.markdown || '', 'text/markdown;charset=utf-8')
-    toast('已导出研读归档：' + (res.filename || 'notes.md'))
+    await triggerDownload(res.filename || state.current.meta.id + '-notes.md', res.markdown || '', 'text/markdown;charset=utf-8')
   } catch (error) {
     toast('导出失败：' + error.message)
   }
@@ -5636,8 +5766,7 @@ async function exportDbSnapshot(paperIds = null) {
       '-backup-' +
       new Date().toISOString().slice(0, 10) +
       '.json'
-    triggerDownload(file, JSON.stringify(res.snapshot, null, 2), 'application/json;charset=utf-8')
-    toast('已导出数据备份：' + file)
+    await triggerDownload(file, JSON.stringify(res.snapshot, null, 2), 'application/json;charset=utf-8')
   } catch (error) {
     toast('导出备份失败：' + error.message)
   }
@@ -6557,8 +6686,7 @@ function renderPromptsSection(aiDraftObj) {
     try {
       const res = await rpc('prompts.export', {})
       const bundle = (res && res.bundle) || { schemaVersion: 1, config: draft }
-      triggerDownload('paper-workbench-prompts.json', JSON.stringify(bundle, null, 2), 'application/json;charset=utf-8')
-      toast('已导出提示词配置 JSON')
+      await triggerDownload('paper-workbench-prompts.json', JSON.stringify(bundle, null, 2), 'application/json;charset=utf-8')
     } catch (error) {
       toast('导出提示词失败：' + error.message)
     } finally {
@@ -8218,6 +8346,11 @@ function onlineResultKey(item) {
 
 async function loadOnlineBatch(kind, append = false) {
   const model = kind === 'online' ? state.online : state.latestFeed
+  const subscriptions = state.fullConfig?.topics?.items
+  if (kind !== 'online' && model.mode === 'subs' && model.topicFilter !== 'all' && Array.isArray(subscriptions) && !subscriptions.some(item => item.id === model.topicFilter && item.enabled)) {
+    model.topicFilter = 'all'
+    append = false
+  }
   if (append && (model.loading || !model.hasMore)) return
   model.abort?.abort()
   const controller = new AbortController()
@@ -8828,7 +8961,7 @@ function showFloating(x, y, text) {
       h('button', { title: '将选中文本与页码引用填入右侧输入框，由你输入具体追问', onclick: () => { const selected = text; hideFloating(); draftSelection(selected) } }, '引用追问'),
       h('button', { title: '就地打开划词精译卡片（即使本段已翻译也立即呈现片段译文）', onclick: () => { const selected = text; hideFloating(); translateSelection(selected, snapshot) } }, '翻译'),
       h('button', { onclick: () => { rich ? createRichAnnotation('highlight', 'yellow', '', rich) : addHighlight(text, snapshot.pageRects); hideFloating() } }, '高亮'),
-      h('button', { onclick: () => { copyText(text); hideFloating() } }, '复制'),
+      h('button', { onclick: () => copyText(text) }, '复制'),
     ),
   )
   document.body.append(floating)

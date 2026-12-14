@@ -79,7 +79,7 @@ class Element {
   getBoundingClientRect() { return { left: 30, top: 80 } }
 }
 
-async function fixture(search = '?embed=1&native=1', transport = async () => undefined, seed = []) {
+async function fixture(search = '?embed=1&native=1', transport = async () => undefined, seed = [], options = {}) {
   const downloads = [], blobs = new Map()
   class DownloadURL extends URL {
     static createObjectURL(blob) { const url = 'blob:fixture-' + blobs.size; blobs.set(url, blob); return url }
@@ -99,6 +99,8 @@ async function fixture(search = '?embed=1&native=1', transport = async () => und
   let selection = null
   const window = Object.assign(new Element('window'), { parent, location, innerWidth: 1200, crypto: { randomUUID: () => 'request-' + (messages.length + 1) }, getSelection: () => selection, confirm: () => true })
   const values = new Map(seed), timers = new Map()
+  const media = Object.assign(new Element('media'), { matches: false })
+  window.matchMedia = () => media
   let nextTimer = 1
   const fetch = async (url, init = {}) => {
     const args = init.body ? JSON.parse(init.body) : {}; requests.push({ url, args })
@@ -122,16 +124,23 @@ async function fixture(search = '?embed=1&native=1', transport = async () => und
   const context = vm.createContext({ window, document, location, Node: Element, Element, URL: DownloadURL, Blob, URLSearchParams, AbortController, TextDecoder, structuredClone,
     crypto: window.crypto, navigator: { clipboard: { writeText: async () => {} } }, fetch,
     localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) },
-    setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id },
-    clearTimeout: id => timers.delete(id), setInterval: () => 1, clearInterval() {},
+    setTimeout: (fn, ms) => {
+      const id = nextTimer++, timer = { fn, ms }
+      timers.set(id, timer)
+      if (options.realTimers && ms === 400) timer.native = setTimeout(() => { timers.delete(id); fn() }, ms)
+      return id
+    },
+    clearTimeout: id => { clearTimeout(timers.get(id)?.native); timers.delete(id) }, setInterval: () => 1, clearInterval() {},
     console: { ...console, error: (...args) => errors.push(args) },
     IntersectionObserver: class { constructor(callback, options) { this.callback = callback; this.options = options; this.nodes = []; observers.push(this) } observe(node) { this.nodes.push(node) } disconnect() {} },
   })
   vm.runInContext(source, context, { filename: 'assets/app/app.js' })
   const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); assert.deepEqual(errors, [], 'application boot should succeed') }
   await settle()
-  return { window, document, app, toast, messages, requests, observers, downloads, values, api: window.__pb, settle,
-    async flushSave() { for (const [id, timer] of [...timers]) if (timer.ms === 400) { timers.delete(id); timer.fn() } await settle() },
+  return { context, window, document, app, toast, messages, requests, observers, downloads, values, timers, media, api: window.__pb, settle,
+    session() { return JSON.parse(JSON.stringify(vm.runInContext('loadSession()', context))) },
+    dispose() { for (const timer of timers.values()) clearTimeout(timer.native); timers.clear() },
+    async flushSave() { for (const [id, timer] of [...timers]) if (timer.ms === 400) { clearTimeout(timer.native); timers.delete(id); timer.fn() } await settle() },
     async receive(data, extra = {}) { await window.emit('message', { data: { __pb: true, v: 2, ...data }, source: parent, origin, ...extra }); await settle() },
     async open(id = paper.id) { await window.__pb.openPaper(id); await settle() },
     button(text) { const node = document.querySelectorAll('button').find(node => node.textContent === text); assert.ok(node, 'button: ' + text); return node },
@@ -1303,7 +1312,8 @@ try {
       assert.equal(await fsp.readFile(target, 'utf8'), before)
       assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages, old)
       broken = false
-      await f.button('重新生成').emit('click')
+      const retryButtons = f.document.querySelectorAll('button').filter(button => button.textContent === '重新生成')
+      await retryButtons.at(-1).emit('click')
       for (let n = 0; n < 1000 && f.api.state.chat.busy; n++) await new Promise(resolve => setTimeout(resolve, 1))
       await f.settle()
       assert.equal(calls, 2)
@@ -1313,6 +1323,220 @@ try {
       assert.equal(f.api.state.chat.messages.at(-1).error, undefined)
       assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages.map(m => m.id), ['m1', 'm2', 'm3', 'm4'])
     }
+  })
+  await check('local clear during model generation stays empty after late SSE and reopen', async () => {
+    await store.addPaper(paper)
+    await store.writeChat(paper.id, { messages: [
+      { id: 'm1', role: 'user', content: 'Q1' }, { id: 'm2', role: 'assistant', content: 'RETIRED_A1' },
+    ] })
+    let entered, release, calls = 0
+    const ready = new Promise(resolve => { entered = resolve })
+    const gate = new Promise(resolve => { release = resolve })
+    const wires = [], prompts = []
+    const engine = createAi({ store, getServices: () => ({
+      agentDefaultModel: { currentSelection: () => ({ provider: 'fixture', model: 'chat' }) },
+      llm: { async *stream(options) {
+        prompts.push(JSON.stringify(options.messages))
+        if (++calls === 1) { entered(); await gate }
+        yield { type: 'text-delta', text: calls === 1 ? 'LATE_A' : 'NEW_A' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      } },
+    }) })
+    const f = await fixture('?embed=1', async (url, init = {}) => {
+      const args = init.body ? JSON.parse(init.body) : {}
+      if (url.endsWith('/api/health')) return response({ phase: 'p3', session: { available: false }, ai: { adhoc: true } })
+      if (url.endsWith('/api/chat.get')) return response(await annotationApi['chat.get'](args))
+      if (url.endsWith('/api/chat.clear')) return response(await annotationApi['chat.clear'](args))
+      if (url !== '/paper-workbench/ai/chat') return
+      const req = new EventEmitter(), res = new EventEmitter(), parts = []
+      req.complete = true; res.writeHead = () => {}; res.write = chunk => { parts.push(chunk); return true }; res.end = () => {}
+      await pipeSse(req, res, signal => engine.chat(args, { signal }))
+      wires.push(parts.join(''))
+      const bytes = new TextEncoder().encode(parts.join(''))
+      let offset = 0
+      return { ok: true, headers: { get: () => 'text/event-stream' }, body: { getReader: () => ({
+        read: async () => offset < bytes.length ? { done: false, value: bytes.subarray(offset, offset += 7) } : { done: true },
+      }) } }
+    })
+    const send = async text => {
+      const input = f.document.getElementById('chat-input')
+      input.value = text; await input.emit('input'); await f.button('发送').emit('click')
+    }
+    const wait = async () => {
+      for (let n = 0; n < 1000 && f.api.state.chat.busy; n++) await new Promise(resolve => setTimeout(resolve, 1))
+      await f.settle()
+      assert.equal(f.api.state.chat.busy, false)
+      assert.equal(f.api.state.chat.abort, null)
+    }
+    await f.open()
+    await send('LATE_Q')
+    try {
+      await ready
+      assert.match(prompts[0], /RETIRED_A1/)
+      assert.equal(f.api.state.chat.busy, true)
+      assert.ok(!f.button('清空').disabled)
+      await f.button('清空').emit('click')
+      assert.equal(f.api.state.chat.messages.length, 0)
+      assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages, [])
+    } finally { release() }
+    await wait()
+    assert.match(wires[0], /event: done\ndata: .*"historySaved":false/)
+    assert.match(wires[0], /event: end\ndata: .*"historySaved":false/)
+    assert.match(f.document.querySelector('.chat-error')?.textContent || '', /未保存/)
+    assert.deepEqual(JSON.parse(await fsp.readFile(store.paperFile(paper.id, 'chat.json'), 'utf8')).messages, [])
+    await f.open()
+    assert.equal(f.api.state.chat.messages.length, 0)
+    await send('NEW_Q')
+    await wait()
+    assert.doesNotMatch(prompts[1], /RETIRED_A1|LATE_A/)
+    assert.equal(f.api.state.chat.error, '')
+    assert.doesNotMatch(wires[1], /"historySaved":false/)
+    assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages.map(message => message.content), ['NEW_Q', 'NEW_A'])
+  })
+
+  await check('local regenerate replaces the selected branch through display, model, API, disk, and reopen', async () => {
+    await store.addPaper(paper)
+    await store.addPaper(other)
+    const original = [
+      { id: 'm1', role: 'user', content: 'Q1' },
+      { id: 'm2', role: 'assistant', content: 'OLD_A1' },
+      { id: 'm3', role: 'user', content: 'Q2' },
+      { id: 'm4', role: 'assistant', content: 'OLD_A2' },
+    ]
+    const neighbor = [{ id: 'm1', role: 'user', content: 'OTHER_Q' }, { id: 'm2', role: 'assistant', content: 'OTHER_A' }]
+    await store.writeChat(paper.id, { messages: original })
+    await store.writeChat(other.id, { messages: neighbor })
+    const modelInputs = []
+    let calls = 0
+    const engine = createAi({ store, getServices: () => ({
+      agentDefaultModel: { currentSelection: () => ({ provider: 'fixture', model: 'chat' }) },
+      llm: { async *stream(options) {
+        calls++
+        modelInputs.push(options.messages.map(message => message.content.map(part => part.text).join('')).join('\n'))
+        yield { type: 'text-delta', text: calls === 1 ? 'NEW_A1' : 'FOLLOWUP_A' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      } },
+    }) })
+    const f = await fixture('?embed=1', async (url, init = {}) => {
+      if (url.endsWith('/api/health')) return response({ phase: 'p3', session: { available: false }, ai: { adhoc: true } })
+      if (url.endsWith('/api/chat.get')) return response(await annotationApi['chat.get'](JSON.parse(init.body)))
+      if (url !== '/paper-workbench/ai/chat') return
+      const req = new EventEmitter(), res = new EventEmitter(), parts = []
+      req.complete = true
+      res.writeHead = () => {}
+      res.write = chunk => { parts.push(chunk); return true }
+      res.end = () => {}
+      await pipeSse(req, res, signal => engine.chat(JSON.parse(init.body), { signal }))
+      const bytes = new TextEncoder().encode(parts.join(''))
+      let offset = 0
+      return { ok: true, headers: { get: () => 'text/event-stream' }, body: { getReader: () => ({
+        read: async () => offset < bytes.length ? { done: false, value: bytes.subarray(offset, offset += 9) } : { done: true },
+      }) } }
+    })
+    const wait = async () => {
+      for (let n = 0; n < 1000 && f.api.state.chat.busy; n++) {
+        await new Promise(resolve => setTimeout(resolve, 1))
+        await f.settle()
+      }
+      assert.equal(f.api.state.chat.busy, false)
+      assert.equal(f.api.state.chat.abort, null)
+    }
+    await f.open(paper.id)
+    assert.deepEqual(f.api.state.chat.messages.map(message => message.id), ['m1', 'm2', 'm3', 'm4'])
+    await f.button('重新生成').emit('click')
+    await wait()
+    const request = f.requests.filter(item => item.url === '/paper-workbench/ai/chat').at(-1)
+    assert.equal(request.args.replaceFromId, 'm1')
+    assert.equal(request.args.expectedTailId, 'm4')
+    assert.equal(modelInputs.length, 1)
+    assert.doesNotMatch(modelInputs[0], /OLD_A1|OLD_A2|Q2/)
+    assert.deepEqual(f.api.state.chat.messages.map(message => message.content), ['Q1', 'NEW_A1'])
+    const active = await annotationApi['chat.get']({ id: paper.id })
+    assert.deepEqual(active.messages.map(message => [message.id, message.role, message.content]), [
+      ['m1', 'user', 'Q1'], ['m2', 'assistant', 'NEW_A1'],
+    ])
+    await f.open(paper.id)
+    assert.deepEqual(f.api.state.chat.messages.map(message => [message.id, message.content]), [['m1', 'Q1'], ['m2', 'NEW_A1']])
+    const input = f.document.getElementById('chat-input')
+    input.value = 'FOLLOWUP_Q'
+    await input.emit('input')
+    await f.button('发送').emit('click')
+    await wait()
+    assert.match(modelInputs[1], /NEW_A1/)
+    assert.doesNotMatch(modelInputs[1], /OLD_A1|OLD_A2/)
+    assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages.map(message => message.content), ['Q1', 'NEW_A1', 'FOLLOWUP_Q', 'FOLLOWUP_A'])
+    assert.deepEqual((await annotationApi['chat.get']({ id: other.id })).messages, neighbor)
+    assert.deepEqual((await store.readChat(paper.id)).messages.map(message => message.content), ['Q1', 'NEW_A1', 'FOLLOWUP_Q', 'FOLLOWUP_A'])
+  })
+  for (const fault of ['model', 'write']) await check('local regenerate keeps its branch identity and retries after ' + fault + ' failure', async () => {
+    await store.addPaper(paper)
+    const old = [{ id: 'm1', role: 'user', content: 'RETRY_Q' }, { id: 'm2', role: 'assistant', content: 'RETRY_OLD_A' }]
+    await store.writeChat(paper.id, { messages: old })
+    const target = store.paperFile(paper.id, 'chat.json')
+    const before = await fsp.readFile(target, 'utf8')
+    let calls = 0, broken = true
+    const prompts = []
+    const engine = createAi({ store, getServices: () => ({
+      agentDefaultModel: { currentSelection: () => ({ provider: 'fixture', model: 'chat' }) },
+      llm: { async *stream(options) {
+        calls++
+        prompts.push(options.messages.map(message => message.content.map(part => part.text).join('')).join('\n'))
+        if (broken && fault === 'model') {
+          yield { type: 'finish', reason: { kind: 'error', failure: { message: 'SYNTHETIC_MODEL_FAILURE' } } }
+          return
+        }
+        yield { type: 'text-delta', text: 'RETRY_NEW_A' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      } },
+    }) })
+    const f = await fixture('?embed=1', async (url, init = {}) => {
+      if (url.endsWith('/api/health')) return response({ phase: 'p3', session: { available: false }, ai: { adhoc: true } })
+      if (url.endsWith('/api/chat.get')) return response(await annotationApi['chat.get'](JSON.parse(init.body)))
+      if (url !== '/paper-workbench/ai/chat') return
+      const originalRename = fsp.rename
+      if (broken && fault === 'write') fsp.rename = async (from, to, ...args) => {
+        if (to === target) throw Object.assign(new Error('SYNTHETIC_CHAT_COMMIT_FAILURE'), { code: 'EACCES' })
+        return originalRename(from, to, ...args)
+      }
+      const req = new EventEmitter(), res = new EventEmitter(), parts = []
+      req.complete = true
+      res.writeHead = () => {}
+      res.write = chunk => { parts.push(chunk); return true }
+      res.end = () => {}
+      try { await pipeSse(req, res, signal => engine.chat(JSON.parse(init.body), { signal })) }
+      finally { fsp.rename = originalRename }
+      const bytes = new TextEncoder().encode(parts.join(''))
+      let offset = 0
+      return { ok: true, headers: { get: () => 'text/event-stream' }, body: { getReader: () => ({
+        read: async () => offset < bytes.length ? { done: false, value: bytes.subarray(offset, offset += 11) } : { done: true },
+      }) } }
+    })
+    const wait = async () => {
+      for (let n = 0; n < 1000 && f.api.state.chat.busy; n++) {
+        await new Promise(resolve => setTimeout(resolve, 1))
+        await f.settle()
+      }
+      assert.equal(f.api.state.chat.busy, false)
+    }
+    await f.open(paper.id)
+    await f.button('重新生成').emit('click')
+    await wait()
+    assert.equal(calls, 1)
+    assert.deepEqual(await fsp.readFile(target, 'utf8'), before)
+    assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages, old)
+    if (fault === 'model') assert.match(f.api.state.chat.messages.at(-1).error, /SYNTHETIC_MODEL_FAILURE/)
+    else assert.match(f.api.state.chat.error, /未保存/)
+    broken = false
+    await f.button('重新生成').emit('click')
+    await wait()
+    assert.equal(calls, 2)
+    assert.doesNotMatch(prompts[1], /RETRY_OLD_A/)
+    const request = f.requests.filter(item => item.url === '/paper-workbench/ai/chat')
+    assert.equal(request[0].args.replaceFromId, 'm1')
+    assert.equal(request[1].args.replaceFromId, 'm1')
+    assert.deepEqual((await annotationApi['chat.get']({ id: paper.id })).messages.map(message => [message.id, message.content]), [
+      ['m1', 'RETRY_Q'], ['m2', 'RETRY_NEW_A'],
+    ])
   })
   const { checkTrashPurgeUi } = await import('./fixtures/trash-purge-consistency.mjs')
   await checkTrashPurgeUi(check, fixture, store, annotationApi)
@@ -1821,6 +2045,88 @@ try {
       assert.deepEqual(marked(f), expected, 'missing or ambiguous identity must not guess an instance')
     }
   })
+  await check('review button uses saved English target, preserving real residual-English warnings for Chinese', async () => {
+    const cfg = await store.getConfig()
+    const body = structuredClone(doc)
+    body.paragraphs[0].text = '第一段中文原文。'
+    body.paragraphs[1].text = '第二段中文原文。'
+    const entries = {
+      'hash-one': 'The first section describes the method and the assumptions used in the experiment.',
+      'hash-two': 'The second section explains the observed results and outlines several limitations.',
+    }
+    try {
+      await store.writeDoc(paper.id, body)
+      const japanese = { 'hash-one': '実験の方法と前提を説明します。', 'hash-two': '結果と限界を示します。' }
+      for (const [target, selection, savedEntries, expected] of [
+        ['en-GB', 'zh', entries, []], ['zh', 'en', entries, ['english-left', 'english-left']], ['ja', 'en', japanese, []],
+      ]) {
+        await store.setConfig({ ai: { ...cfg.ai, target: selection } })
+        await store.writeTrans(paper.id, { target, entries: savedEntries })
+        const before = await store.readTrans(paper.id)
+        const f = await fixture('?embed=1&native=1', async (url, init) => {
+          const args = init.body ? JSON.parse(init.body) : {}
+          if (String(url).endsWith('/doc.get')) return response({
+            doc: await store.readDoc(args.id), trans: await store.readTrans(args.id), annotations: [], studyNotes: [],
+          })
+          if (String(url).endsWith('/review.run')) return response(await annotationApi['review.run'](args))
+        })
+        await f.open(paper.id)
+        await f.button('译文自检').emit('click')
+        await f.settle()
+        const saved = (await annotationApi['review.get']({ id: paper.id })).review
+        assert.equal(saved.stats.checked, 2)
+        assert.deepEqual(saved.issues.map(issue => issue.code), expected)
+        assert.deepEqual(Array.from(f.api.state.review.issues, issue => issue.code), expected)
+        assert.match(f.toast.textContent, expected.length ? /2 处可疑/ : /自检通过/)
+        assert.deepEqual(await store.readTrans(paper.id), before)
+        const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+          import { createApi } from './lib/index.js'
+          const api = createApi()
+          const id = process.argv[1]
+          const { review: before } = await api['review.get']({ id })
+          const { review: after } = await api['review.run']({ id, mode: 'static' })
+          const codes = review => review.issues.map(issue => issue.code)
+          console.log(JSON.stringify({ before: codes(before), after: codes(after) }))
+        `, paper.id], {
+          cwd: new URL('..', import.meta.url),
+          env: { ...childEnvironment({}), DSH_PAPER_WORKBENCH_DATA: dataRoot, PB_DB_ENGINE: process.env.PB_DB_ENGINE || '' },
+          encoding: 'utf8', windowsHide: true, timeout: 15000,
+        })
+        assert.equal(child.status, 0, child.stderr || String(child.error || '冷进程自检失败'))
+        assert.deepEqual(JSON.parse(child.stdout), { before: expected, after: expected })
+      }
+
+      // A partial retranslation can leave rows in different languages.
+      await store.writeTrans(paper.id, { target: 'zh', entries: { 'hash-one': entries['hash-one'] } })
+      await store.mergeTrans(paper.id, { target: 'en', entries: { 'hash-two': entries['hash-two'] } })
+      const snapshot = await store.readTrans(paper.id)
+      assert.equal(snapshot.target, 'en')
+      assert.ok(!Object.hasOwn(snapshot, 'entryTargets'), 'ordinary reader adapters keep their existing shape')
+      const { review } = await annotationApi['review.run']({ id: paper.id, mode: 'static' })
+      assert.equal(review.stats.checked, 2)
+      assert.deepEqual(review.issues.map(issue => [issue.key, issue.code]), [['hash-one', 'english-left']])
+      const detailed = await store.readTrans(paper.id, { includeEntryTargets: true })
+      assert.deepEqual(detailed.entryTargets, { 'hash-one': 'zh', 'hash-two': 'en' })
+      const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import { createApi } from './lib/index.js'
+        const api = createApi(), id = process.argv[1]
+        for (const mode of ['static', 'both']) {
+          const { review } = await api['review.run']({ id, mode, target: 'en' })
+          console.log(JSON.stringify(review.issues.map(issue => [issue.key, issue.code])))
+        }
+      `, paper.id], {
+        cwd: new URL('..', import.meta.url),
+        env: { ...childEnvironment({}), DSH_PAPER_WORKBENCH_DATA: dataRoot, PB_DB_ENGINE: process.env.PB_DB_ENGINE || '' },
+        encoding: 'utf8', windowsHide: true, timeout: 15000,
+      })
+      assert.equal(child.status, 0, child.stderr || '混合目标冷进程自检失败')
+      assert.deepEqual(child.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line)), [
+        [['hash-one', 'english-left']], [['hash-one', 'english-left']],
+      ])
+    } finally {
+      await store.setConfig({ ai: cfg.ai })
+    }
+  })
   for (const navigation of ['switch', 'aba', 'reopen']) {
     for (const fail of [false, true]) {
       await check(`review ${navigation}/${fail ? 'failure' : 'success'} releases only its generation busy`, async () => {
@@ -2010,7 +2316,7 @@ try {
       await f.button('导出 Markdown').emit('click'); await f.settle()
       assert.equal(f.downloads.length, 1)
       assert.match(await f.downloads[0].blob.text(), /修订结论 42/)
-      assert.match(f.toast.textContent, /已导出研读归档/)
+      assert.match(f.toast.textContent, /已发起文件下载/)
       failOnce()
       let exportError
       try { await annotationApi['paper.exportMarkdown']({ id, includeTrans: false }) } catch (error) { exportError = error }
@@ -2021,7 +2327,7 @@ try {
       assert.match(f.document.querySelector('.study-note-body').textContent, /修订结论 42/)
       await f.button('导出 Markdown').emit('click'); await f.settle()
       assert.match(await f.downloads.at(-1).blob.text(), /修订结论 42/)
-      assert.match(f.toast.textContent, /已导出研读归档/)
+      assert.match(f.toast.textContent, /已发起文件下载/)
       const retry = await annotationApi['paper.exportMarkdown']({ id, includeTrans: false })
       assert.equal(retry.markdown, normal.markdown)
       await annotationApi['studyNotes.clear']({ id })
@@ -2330,8 +2636,18 @@ try {
     assert.doesNotMatch(empty.markdown, /AI 讲解与研读笔记|原文标注与高亮|双语对照存档/)
     assert.equal(empty.filename, 'archive-empty-notes.md')
   })
+  const { checkGlossaryCapSettings } = await import('./fixtures/glossary-cap.mjs')
+  await checkGlossaryCapSettings(check, fixture, annotationApi, store)
   const { checkLibraryRemoveFocus } = await import('./fixtures/library-remove-focus.mjs')
   await checkLibraryRemoveFocus(check, fixture, store, annotationApi)
+  const { checkFeedSubscriptionState } = await import('./fixtures/feed-subscription-state.mjs')
+  await checkFeedSubscriptionState(check, fixture, store, createApi)
+  const { checkSessionSave } = await import('./fixtures/session-save.mjs')
+  await checkSessionSave(check, fixture, store, annotationApi)
+  const { checkReaderPageNumber } = await import('./fixtures/reader-page-number.mjs')
+  await checkReaderPageNumber(check, fixture, Element, store, annotationApi)
+  const { checkExportDelivery } = await import('./fixtures/export-delivery.mjs')
+  await checkExportDelivery(check, fixture)
 } finally {
   closeDb()
   const relative = path.relative(os.tmpdir(), dataRoot)

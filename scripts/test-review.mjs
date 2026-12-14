@@ -6,6 +6,7 @@
  * 运行：node scripts/test-review.mjs
  */
 import { staticIssues, buildReviewPrompt, parseReviewReply, createReview } from '../lib/review.js'
+import { checkStoredReviewTargets } from './fixtures/review-targets.mjs'
 
 let passed = 0
 let failed = 0
@@ -166,9 +167,32 @@ async function testStaticRules() {
     eq(RULE_ISSUES.find((item) => item.key === 'k02').severity, 'warn')
   })
 
+  await check('staticIssues：仅对实际英文目标跳过 english-left，保留同段的其他问题', async () => {
+    const doc = docOf([paragraph('e1', '第一段中文原文。'), paragraph('e2', '第二段中文原文。')])
+    const entries = entryMap({
+      e1: 'The revised experiment improves model accuracy by measuring additional examples.',
+      e2: 'The revised experiment improves model accuracy with additional observations,',
+    })
+    for (const target of ['en', 'en-GB', 'English']) {
+      eq(staticIssues(doc, { target, entries }, { target: 'zh' }).map(row => [row.key, row.code]), [
+        ['e2', 'truncated'],
+      ], target)
+    }
+    eq(staticIssues(doc, { target: 'zh', entries }, { target: 'en' }).filter(row => row.code === 'english-left').length, 2)
+    eq(staticIssues(doc, entries).filter(row => row.code === 'english-left').length, 2)
+    eq(staticIssues(doc, entries, { target: 'en-US' }).map(row => row.code), ['truncated'])
+    const mixed = { target: 'en', entries, entryTargets: { e1: 'zh', e2: 'en' } }
+    eq(staticIssues(doc, mixed).map(row => [row.key, row.code]), [['e1', 'english-left'], ['e2', 'truncated']])
+  })
+
   await check('staticIssues：truncated（译文以中文逗号结尾）', async () => {
     eq(codesOf(RULE_ISSUES, 'k03'), ['truncated'])
     eq(RULE_ISSUES.find((item) => item.key === 'k03').severity, 'error')
+  })
+
+  await check('staticIssues：英文目标保留其余全部静态规则', async () => {
+    const expected = RULE_ISSUES.filter(issue => issue.code !== 'english-left')
+    eq(staticIssues(RULE_DOC, { target: 'English', entries: RULE_ENTRIES }), expected)
   })
 
   await check('staticIssues：same-as-source（去空白后相同）', async () => {
@@ -327,6 +351,39 @@ async function testRun() {
     eq(llmIssue.suggest, '统一为提示微调')
   })
 
+  await check('run：自检以保存的目标语言为准，只有旧适配器缺少语言时才用显式目标', async () => {
+    const doc = docOf([paragraph('e1', '第一段中文原文。'), paragraph('e2', '第二段中文原文。')])
+    const entries = entryMap({
+      e1: 'The first section presents the experimental setup using the published data.',
+      e2: 'The second section presents the quantitative results of the evaluation.',
+    })
+    for (const [trans, opts, issueCount] of [
+      [{ version: 1, target: 'en-US', entries }, { mode: 'static', target: 'zh' }, 0],
+      [{ version: 1, target: 'zh', entries }, { mode: 'static', target: 'en' }, 2],
+      [{ version: 1, entries }, { mode: 'static', target: 'en' }, 0],
+      [{ version: 1, entries }, { mode: 'static' }, 2],
+      [{ version: 1, target: 'en', entries }, { mode: 'both', target: 'ja' }, 0],
+    ]) {
+      const store = makeStore({ doc, trans })
+      store.getConfig = async () => ({ ai: { target: 'zh' } })
+      const llm = makeLlm('[]')
+      const reviewer = createReview({
+        store, getServices: () => ({ llm, agentDefaultModel: agentOf({ provider: 'mock', model: 'local-fixture' }) }),
+      })
+      const report = await reviewer.run('paper-english', opts)
+      eq(report.stats.checked, 2)
+      eq(report.issues.length, issueCount)
+      eq(store.writes[0].result, report)
+      if (opts.mode === 'both') {
+        eq(llm.calls.length, 1)
+        const expected = buildReviewPrompt([{ key: 'e1', source: doc.paragraphs[0].text, zh: entries.e1.zh }], { target: 'en' })
+        eq(llm.calls[0].system, expected.system)
+      } else {
+        eq(llm.calls.length, 0)
+      }
+    }
+  })
+
   await check('run：mode=llm 跳过静态检查', async () => {
     const store = makeStore({ doc: RULE_DOC, trans: { version: 1, entries: RULE_ENTRIES } })
     const llm = makeLlm('[{"key":"k02","severity":"error","issue":"漏译"}]')
@@ -339,6 +396,75 @@ async function testRun() {
     eq(result.stats.llmIssues, 1)
     eq(result.issues.length, 1)
   })
+
+  await check('run：混合目标按段进入真实 prompt，保持顺序、全局 limit、key 映射与自定义模板', async () => {
+    const doc = docOf(['a', 'b', 'c', 'd'].map(key => paragraph(key, 'source ' + key)))
+    const entries = entryMap({ a: '中文译文。', b: 'English translation.', c: '日本語の訳文。', d: '后续中文。' })
+    for (const mode of ['both', 'llm']) {
+      for (const alias of ['en', 'en-US', 'en-GB', 'English', ' EN-us ']) {
+        const store = makeStore({ doc, trans: { target: 'en', entries, entryTargets: { a: 'zh', b: alias, c: 'jp', d: 'zh' } } })
+        store.getConfig = async () => ({ ai: { target: 'ja' } })
+        const prompts = { review: { system: '审校 {{targetLanguage}}', rules: '核对 {{targetLanguage}} 译文' } }
+        const llm = makeLlm(options => JSON.stringify(
+          ['a', 'b', 'c', 'd', 'invented'].map(key => ({ key, issue: '问题 ' + key })),
+        ))
+        const signal = new AbortController().signal
+        const reviewer = createReview({ store, getServices: () => ({ llm, agentDefaultModel: agentOf('p/m') }) })
+        const report = await reviewer.run('mixed', { mode, target: 'en', prompts, limit: 3, signal })
+        eq(llm.calls.length, 3, alias)
+        for (const [index, target] of ['zh', 'en', 'ja'].entries()) {
+          const p = doc.paragraphs[index]
+          const expected = buildReviewPrompt([{ key: p.hash, source: p.text, zh: entries[p.hash].zh }], { target, prompts })
+          eq(llm.calls[index].system, expected.system)
+          eq(llm.calls[index].messages[0].content[0].text, expected.user)
+          eq(llm.calls[index].signal, signal)
+        }
+        eq(report.stats.checked, 4)
+        eq(report.stats.llmChecked, 3)
+        eq(report.issues.map(row => row.key), ['a', 'b', 'c'])
+        eq(store.writes[0].result, report)
+      }
+    }
+  })
+
+  await check('run：模型目标依次回退快照、显式参数、设置；英文别名共用批次', async () => {
+    const doc = docOf(['a', 'b', 'c', 'd'].map(key => paragraph(key, 'source ' + key)))
+    const entries = entryMap({ a: 'A.', b: 'B.', c: 'C.', d: 'D.' })
+    for (const [trans, target, configured, expectedTarget] of [
+      [{ entries, target: 'en-US' }, 'ja', 'zh', 'en'],
+      [entries, 'en-GB', 'ja', 'en'],
+      [{ entries }, undefined, 'jp', 'ja'],
+      [{ entries }, undefined, undefined, 'zh'],
+      [{ entries, target: 'ja', entryTargets: { a: 'en', b: 'en-US', c: 'en-GB', d: 'English' } }, 'zh', 'ja', 'en'],
+    ]) {
+      const store = makeStore({ doc, trans })
+      store.getConfig = async () => ({ ai: { target: configured } })
+      const llm = makeLlm('[]')
+      const reviewer = createReview({ store, getServices: () => ({ llm, agentDefaultModel: agentOf('p/m') }) })
+      await reviewer.run('legacy', { mode: 'llm', target })
+      eq(llm.calls.length, 1)
+      const expected = buildReviewPrompt(doc.paragraphs.map(p => ({ key: p.hash, source: p.text, zh: entries[p.hash].zh })), { target: expectedTarget })
+      eq(llm.calls[0].messages[0].content[0].text, expected.user)
+    }
+  })
+
+  await check('run：混合目标后批失败或取消，保留前批问题并停止后续请求', async () => {
+    for (const failure of [new Error('second batch failed'), [{ type: 'finish', reason: { kind: 'aborted' } }]]) {
+      const store = makeStore({
+        doc: docOf(['a', 'b', 'c'].map(key => paragraph(key, 'source ' + key))),
+        trans: { entries: entryMap({ a: '甲。', b: 'B.', c: '訳。' }), entryTargets: { a: 'zh', b: 'en', c: 'ja' } },
+      })
+      const llm = makeLlm((options, index) => index === 0 ? '[{"key":"a","issue":"第一批问题"}]' : failure)
+      const reviewer = createReview({ store, getServices: () => ({ llm, agentDefaultModel: agentOf('p/m') }) })
+      const report = await reviewer.run('partial', { mode: 'both' })
+      eq(llm.calls.length, 2)
+      eq(report.issues.map(row => row.key), ['a'])
+      eq(report.stats.llmError, failure instanceof Error ? failure.message : '已取消')
+      eq(store.writes[0].result, report)
+    }
+  })
+
+  await check('run：SQLite/JSON 冷进程 API 到模型请求保留混合已存目标和报告', checkStoredReviewTargets)
 
   await check('run：每批 ≤8 段（9 段拆成 8+1，两次请求）', async () => {
     const paragraphs = []

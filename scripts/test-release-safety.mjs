@@ -505,10 +505,12 @@ try {
       const client = createReleaseClient({ clock: () => start + 86400000, env: { GH_TOKEN: 'synthetic', RELEASE_TRUSTED_KEYS: JSON.stringify(trustedKeys) }, run: (bin, args) => {
         const endpoint = args[1]
         if (endpoint.includes('/git/ref/tags/')) return { status: 0, stdout: 'HTTP/2.0 200 OK\n\n' + JSON.stringify({ ref: `refs/tags/${canaryTag}`, object: { type: 'commit', sha } }) }
+        const filler = Array.from({ length: inventoryMode === 'exact-full' ? 100 - assets.length : 100 }, (_, i) => ({ id: 1000 + i, name: `other-${i}`, size: 1 }))
+        if (endpoint === `repos/${issuer.repo}/releases/77`) return { status: 0, stdout: JSON.stringify({ ...stored, assets: ['paged', 'exact-full'].includes(inventoryMode) ? [...filler, ...assets] : assets }) }
         if (endpoint.includes('/releases/77/assets?')) {
           const page = Number(new URL(`https://api.github.com/${endpoint}`).searchParams.get('page')); inventoryPages.push(page)
-          const filler = Array.from({ length: inventoryMode === 'exact-full' ? 100 - assets.length : 100 }, (_, i) => ({ id: 1000 + i, name: `other-${i}` }))
           let rows = inventoryMode === 'single' ? assets : [...filler, ...assets].slice((page - 1) * 100, page * 100)
+          if (inventoryMode === 'missing-tail') rows = assets.slice(0, -1)
           if (inventoryMode === 'duplicate') rows = [...assets, assets[0]]
           if (inventoryMode === 'repeat' && page === 2) rows = filler
           if (inventoryMode === 'object') rows = { total_count: assets.length, assets }
@@ -527,6 +529,8 @@ try {
         assert.deepEqual(inventoryPages, [1, 2])
       }
       for (inventoryMode of ['duplicate', 'repeat', 'object']) assert.throws(() => client.readCandidate(stored, identity), /GitHub/)
+      inventoryMode = 'missing-tail'
+      assert.throws(() => client.readCandidate(stored, identity), /incomplete.*inventory/)
       inventoryMode = 'single'
       tamper = true
       assert.throws(() => client.readCandidate(stored, identity), /content identity|signature/)
@@ -563,6 +567,7 @@ try {
           if (mode === 'annotation-error') return { status: 1, stdout: '{"message":"unknown"}' }
           return { status: 0, stdout: JSON.stringify(annotations.get(endpoint.split('/').at(-1)) || null) }
         }
+        if (endpoint === `repos/${issuer.repo}/releases/77`) return { status: 0, stdout: JSON.stringify({ ...stored, assets: [] }) }
         assert.equal(endpoint, `repos/${issuer.repo}/releases/77/assets?per_page=100&page=1`)
         return { status: 0, stdout: '[]' }
       } })
@@ -1217,6 +1222,7 @@ try {
             else if (url.includes('/releases/assets/')) { const bytes = stored.get(Number(url.split('/').at(-1))); return ok(bytes.toString('utf8')) }
             else if (/\/releases\/\d+\/assets$/.test(url)) value = releases.find(r => r.id === Number(url.split('/').at(-2))).assets
             else if (url.endsWith('/releases') && method === 'POST') { value = { ...body, id: 99, assets: [] }; releases.push(value); postDone = true }
+            else if (/\/releases\/\d+$/.test(url)) value = releases.find(r => r.id === Number(url.split('/').at(-1)))
             else if (url.endsWith('/releases')) { if (postDone) { postReads++; value = postReads <= lagReads ? [] : releases } else value = releases }
             else throw new Error(`Unexpected synthetic GitHub endpoint ${endpoint}`)
             if (args.includes('--include')) return value === null ? { status: 1, stdout: 'HTTP/2.0 404 Not Found\n\n{}' } : ok('HTTP/2.0 200 OK\n\n' + JSON.stringify(value))
@@ -1311,6 +1317,7 @@ try {
             else if (url.includes('/releases/assets/')) { const bytes = stored.get(Number(url.split('/').at(-1))); return ok(bytes.toString('utf8')) }
             else if (/\/releases\/\d+\/assets$/.test(url)) value = releases.find(r => r.id === Number(url.split('/').at(-2))).assets
             else if (url.endsWith('/releases') && method === 'POST') { value = { ...body, id: 99, assets: [] }; releases.push(value) }
+            else if (/\/releases\/\d+$/.test(url)) value = releases.find(r => r.id === Number(url.split('/').at(-1)))
             else if (url.endsWith('/releases')) value = releases
             else throw new Error(`Unexpected synthetic GitHub endpoint ${endpoint}`)
             if (args.includes('--include')) return value === null ? { status: 1, stdout: 'HTTP/2.0 404 Not Found\n\n{}' } : ok('HTTP/2.0 200 OK\n\n' + JSON.stringify(value))
@@ -1594,6 +1601,7 @@ try {
           else if (url.endsWith(`/releases/${stableRel.id}/assets`)) v = stableRel.assets
           else if (url.endsWith(`/releases/tags/v${formal}`)) v = stableRel
           else if (url.endsWith(`/releases/${stableRel.id}`)) v = stableRel
+          else if (url.endsWith(`/releases/${candRel.id}`)) v = candRel
           else if (url.endsWith('/releases')) v = [candRel, stableRel]
           else throw new Error(`Unexpected sync mock endpoint ${url}`)
           if (args.includes('--include')) return ok('HTTP/2.0 200 OK\n\n' + JSON.stringify(v))
