@@ -1,11 +1,11 @@
 // Measure the real browser layout. The reader bridge's lightweight DOM has no CSS layout engine.
-import { execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { promisify } from 'node:util'
 
 const candidates = [
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
@@ -41,11 +41,42 @@ async function measure() {
     }
   }
   function loadImages() {
-    // Load every placeholder before the observer can request a file:// PDF endpoint.
+    // Load every placeholder before the observer can request a PDF endpoint.
     for (const img of document.querySelectorAll('.page-wrap img[data-src]')) {
       const scale = Number(new URL(img.dataset.src, location.href).searchParams.get('scale'))
       img.removeAttribute('data-src')
       img.src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${600 * scale}" height="${800 * scale}"/>`)
+    }
+  }
+  async function settle() {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  function fitWidth(stage) {
+    const css = getComputedStyle(stage)
+    return stage.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+  }
+  async function resize(width, percent, target) {
+    const previousWidth = query('.page-scroll').clientWidth
+    query('#app').style.width = width + 'px'
+    // Wait for layout, resize and scroll notifications before any zoom/reset can reposition the page.
+    await settle()
+    const stage = query('.page-scroll')
+    const page = stage.querySelector(`[data-page="${target}"]`)
+    const { top, bottom, height, width: pageWidth } = rect(page)
+    const start = rect(stage).top
+    const end = start + stage.clientHeight
+    const visible = Math.max(0, Math.min(bottom, end) - Math.max(top, start))
+    const input = query('.pager input').value
+    const status = query('.statusbar .cur-page').textContent
+    const label = `resize to ${width}px at ${percent}% page ${target}`
+    samples.push(`${label} => ${visible}px visible, page ${input}`)
+    if (previousWidth === stage.clientWidth) errors.push(`${label} unchanged reading area`)
+    if (parseInt(query('[title="适合宽度"]').textContent) !== percent) errors.push(`${label} zoom changed`)
+    if (Math.abs(pageWidth - fitWidth(stage) * percent / 100) >= 1) errors.push(`${label} page width ${pageWidth}`)
+    if (!visible || visible < Math.min(height, stage.clientHeight) - 1) errors.push(`${label} only ${visible}px visible`)
+    if (state.page !== target || Number(input) !== target || status !== `第 ${target} 页`) {
+      errors.push(`${label} got ${state.page}, ${input}, ${status}`)
     }
   }
   async function check(percent) {
@@ -54,8 +85,7 @@ async function measure() {
     const img = page.querySelector('img')
     loadImages()
     await img.decode()
-    const css = getComputedStyle(stage)
-    const fit = stage.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+    const fit = fitWidth(stage)
     const width = fit * percent / 100
     const image = rect(img)
     const text = page.querySelector('.pdf-line')
@@ -97,7 +127,8 @@ async function measure() {
     }
   }
   for (const width of [1120, 580]) {
-    query('#app').style.width = width + 'px'
+    if (width === 1120) query('#app').style.width = width + 'px'
+    else await resize(width, 100, 2)
     query('[title="适合宽度"]').click()
     await check(100)
     click('＋')
@@ -108,8 +139,16 @@ async function measure() {
     await check(300)
     query('[title="适合宽度"]').click()
     await check(100)
+    if (width === 580) {
+      await resize(1280, 100, 2)
+      await resize(580, 100, 2)
+    }
     click('－')
     await check(85)
+    if (width === 580) {
+      await resize(1280, 85, 2)
+      await resize(580, 85, 2)
+    }
     click('－', 4)
     await check(40)
     if (width === 580) {
@@ -118,13 +157,18 @@ async function measure() {
         Object.assign(state, { page: target, pendingPage: target })
         render(true)
         loadImages()
-        await new Promise(resolve => setTimeout(resolve, 100))
+        await settle()
         if (state.page !== target) errors.push(`40% lost page ${target}`)
       }
+      await resize(920, 40, 3)
+      await resize(1280, 40, 3)
+      await resize(580, 40, 3)
       const stage = query('.page-scroll')
       stage.scrollTop = (stage.scrollHeight - stage.clientHeight) / 2
-      stage.dispatchEvent(new Event('scroll'))
-      if (state.page !== 2) errors.push('scroll did not release the last page')
+      await settle()
+      if (state.page !== 2 || query('.pager input').value !== '2' || query('.statusbar .cur-page').textContent !== '第 2 页') {
+        errors.push('scroll did not release the last page')
+      }
     }
     query('[title="适合宽度"]').click()
     await check(100)
@@ -134,25 +178,41 @@ async function measure() {
 
 const dir = await mkdtemp(join(tmpdir(), 'pb-zoom-'))
 try {
-  const fixture = join(dir, 'reader.html')
   const app = await readFile(new URL('../assets/app/app.js', import.meta.url), 'utf8')
   const css = await readFile(new URL('../assets/app/style.css', import.meta.url), 'utf8')
-  await writeFile(fixture, `<!doctype html><meta charset="utf-8"><style>${css}</style>
-    <div id="app"></div><div id="toast" hidden></div><pre id="result"></pre>
+  const fixture = `<!doctype html><meta charset="utf-8"><style>${css}</style>
+    <div id="app"></div><div id="toast" hidden></div>
     <script>window.fetch = async () => ({ json: async () => ({ ok: true, value: {} }) })</script>
     <script type="module">${app}</script>
     <script>window.addEventListener('load', async () => {
-      const result = document.getElementById('result')
-      try { result.textContent = JSON.stringify(await (${measure})()) }
-      catch (error) { result.textContent = JSON.stringify({ errors: [error.stack] }) }
-    })</script>`)
-  const { stdout } = await promisify(execFile)(browser, [
+      let result
+      try { result = await (${measure})() }
+      catch (error) { result = { errors: [error.stack] } }
+      navigator.sendBeacon('/result', JSON.stringify(result))
+    })</script>`
+  // Chromium's virtual-time DOM dump can finish before ResizeObserver runs. Wait for real frames.
+  let report = ''
+  const server = createServer(async (req, res) => {
+    if (req.url === '/' && req.method === 'GET') return res.writeHead(200, { 'Content-Type': 'text/html' }).end(fixture)
+    if (req.url !== '/result' || req.method !== 'POST') return res.writeHead(404).end()
+    req.setEncoding('utf8')
+    for await (const chunk of req) report += chunk
+    res.end()
+    child.kill()
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const child = spawn(browser, [
     '--headless', '--disable-background-networking', '--no-first-run', `--user-data-dir=${join(dir, 'profile')}`,
-    '--window-size=1320,900', '--virtual-time-budget=5000', '--dump-dom', pathToFileURL(fixture).href,
-  ], { timeout: 30000, maxBuffer: 4 * 1024 * 1024, windowsHide: true })
-  const report = stdout.match(/<pre id="result">(.+?)<\/pre>/)?.[1]
+    '--window-size=1320,1060', `http://127.0.0.1:${server.address().port}/`,
+  ], { timeout: 30000, stdio: 'ignore', windowsHide: true })
+  try {
+    await once(child, 'exit')
+  } finally {
+    server.close()
+  }
   if (!report) throw new Error('Browser did not finish PDF zoom measurements')
-  const { samples, errors } = JSON.parse(report.replaceAll('&gt;', '>'))
+  const { samples, errors } = JSON.parse(report)
   if (samples) console.log(samples.join('\n'))
   if (errors.length) throw new Error(`${errors.length} failed checks\n${errors.slice(0, 15).join('\n')}`)
   console.log(`PASS ${samples.length} PDF zoom measurements`)
