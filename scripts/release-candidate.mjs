@@ -37,6 +37,30 @@ export function canonical(value) {
 }
 export const digest = value => createHash('sha256').update(typeof value === 'string' || Buffer.isBuffer(value) ? value : canonical(value)).digest('hex')
 export const envelopeDigest = envelope => digest(envelope)
+
+// A valid signed prefix says nothing about unseen trailing events. Compare the
+// separate native Release metadata with the entire paginated asset inventory.
+export function validateEvidenceAssetInventory(release, assets) {
+  need(Array.isArray(release?.assets) && Array.isArray(assets), 'complete evidence asset inventory metadata required')
+  const index = rows => {
+    const result = new Map()
+    for (const asset of rows) {
+      need(Number.isSafeInteger(asset?.id) && asset.id > 0 && typeof asset.name === 'string' && asset.name.length > 0 && Number.isSafeInteger(asset.size) && asset.size >= 0 && !result.has(asset.id), 'invalid/duplicate evidence asset inventory identity')
+      result.set(asset.id, asset)
+    }
+    return result
+  }
+  const metadata = index(release.assets), paginated = index(assets)
+  need(metadata.size === paginated.size && [...metadata].every(([id, asset]) => {
+    const listed = paginated.get(id)
+    return listed?.name === asset.name && listed.size === asset.size
+  }), 'incomplete or inconsistent evidence asset inventory metadata')
+  const events = assets.filter(asset => asset.name.startsWith('e-')).sort((a, b) => a.name.localeCompare(b.name))
+  for (const [index, asset] of events.entries()) {
+    need(/^e-\d{6}-[a-f0-9]{64}\.json$/.test(asset.name) && asset.name.startsWith(`e-${String(index + 1).padStart(6, '0')}-`) && asset.size <= 1024 * 1024, 'unknown or non-contiguous evidence asset inventory')
+  }
+  return events
+}
 export const packageIntegrity = data => 'sha512-' + createHash('sha512').update(data).digest('base64')
 
 // Runtime persists operationId and this entire request before dispatch. The

@@ -31,6 +31,7 @@ import {
 import { inspectGitRepo, isLoopBranch, planWorkspaceCleanup, runCleanup } from './loop/cleanup.mjs'
 import { buildCompareUrl, checkBruceEligibility, patchAwesomeYaml, resolveNpmCommand, shouldSubmitMarketPr } from './loop/market.mjs'
 import './fixtures/cleanup-regression.mjs'
+import './fixtures/loop-lock-regression.mjs'
 
 function mkTemp(prefix) { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)) }
 

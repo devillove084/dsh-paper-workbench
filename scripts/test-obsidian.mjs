@@ -514,6 +514,8 @@ async function main() {
       const api = createApi()
       await concurrentCreate(kb, 'Concurrent RPC', (paper) => api['vault.upsert']({ id: 'concurrent-rpc', fields: paper.fields, sections: paper.sections }))
       eq((await store.getMeta('concurrent-rpc')).vaultCard, path.join(kb, '论文', '并发测试', 'Concurrent RPC.md'))
+      const { checkManagedReport } = await import('./fixtures/managed-report.mjs')
+      await checkManagedReport(check, store, api, kb)
     } finally {
       if (store) await store.closeDb()
       if (dataRoot === undefined) delete process.env.DSH_PAPER_WORKBENCH_DATA

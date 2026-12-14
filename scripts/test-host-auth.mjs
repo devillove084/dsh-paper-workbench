@@ -17,6 +17,7 @@ let connection
 let lookupThrows = false
 let route
 const cleanups = []
+const injectListeners = []
 const ctx = {
   get(name) {
     if (name === 'webServer') return { register(value) { route = value; return () => {} } }
@@ -26,7 +27,9 @@ const ctx = {
     }
   },
   tools: { register: () => () => {} },
-  inject: () => {},
+  inject(deps, callback) {
+    if (Array.isArray(deps) && typeof callback === 'function') injectListeners.push({ deps, callback })
+  },
   effect(run) { cleanups.push(run()) },
 }
 host.apply(ctx)
@@ -192,6 +195,32 @@ try {
         assert.equal(res.status, expected, name)
         assert.ok(!(await res.text()).includes('admit-secret'))
       }
+    })
+    await t.test('DSH 0.3.0+ Cordis 4 严格注入：经 connection.authentication 子作用域调用 connection.admit', async () => {
+      const authSub = injectListeners.find(item => item.deps.includes('connection') && item.deps.includes('connection.authentication'))
+      assert.ok(authSub, '必须注册 [connection, connection.authentication] 可选子注入以适配 DSH 0.3.0+')
+      // 未激活子注入时，模拟 Cordis 4 拒绝裸上下文调用 admit -> 必须 fail-closed 503
+      connection = {
+        admit() { throw new Error('cannot get property "connection.authentication" without inject') },
+      }
+      assert.equal((await request('/app', 'GET', { cookie: 'fixture=peer' })).status, 503)
+      // 激活子注入后，经注入了 connection.authentication 的 rctx 调用 admit -> 放行 200；卸载后恢复 503
+      let teardown
+      const scopedConn = {
+        admit(req) {
+          assert.equal(this, scopedConn)
+          return req.headers.cookie === 'fixture=peer' ? { peer: { id: 'peer-030' } } : { rejection: 401 }
+        },
+      }
+      authSub.callback({
+        get(name) { if (name === 'connection') return scopedConn },
+        effect(fn) { teardown = fn() },
+      })
+      assert.equal((await request('/app', 'GET', { cookie: 'fixture=peer' })).status, 200)
+      assert.equal((await request('/app', 'GET')).status, 401)
+      assert.equal(typeof teardown, 'function')
+      teardown()
+      assert.equal((await request('/app', 'GET', { cookie: 'fixture=peer' })).status, 503)
     })
   })
 } finally {
