@@ -2558,3 +2558,14 @@
 - 日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 于 2026-12-13T17:48:15Z 合入，至 2026-12-14T17:48:15Z 满 24 小时。本轮仅追加滚动账本。
 
 <!-- loop-v4-open:open-20261214T153413Z result:INCOMPLETE -->
+
+## Open218 · 2026-12-14T16:33:45Z · 两项 P2 · [#378](https://github.com/qianxi-00/dsh-paper-workbench/issues/378)
+
+- 固定 `dev@1a71fe5ceec762cab1f83e4ba3c2f9d51920cc80`，tree `ffe5c351550e2152b902c1f7875dd23d822c9e57`。[基线 CI 49333802534](https://github.com/qianxi-00/dsh-paper-workbench/actions/runs/49333802534) 六项通过。
+- A · OPEN · `reader-scroll-omits-per-paper-last-read-page`。原文页从 2 滚到 4，停留 520 ms 后会话已保存 A/4，逐篇记录仍为 A/2。切到 B 再打开 A，同进程与冷启动均请求第 2 页。反向滚动同样复现。手动跳页与直接恢复当前会话两组通过，原 `session-save` 5/5 通过。#156 / #347 处理延迟保存重放，#170 处理翻页按钮状态。
+- B · OPEN · `citations-bibtex-export-unescaped-literal-braces-and-tilde`。源库和下载均为 3 条，BibTeX 重导只剩 2 条，字面左花括号造成漏篇，另一题名丢失花括号和波浪号。RIS 及补回转义的对照均保留 3 条原题名，原引用专项 9 项通过。#222 为入库字段裁剪，#224 为切换导出选项后的旧结果。
+- 两路使用 Windows / Node v24.22.3、合成临时库、原界面 DOM/VM 及真实存储 API。真实 DSH、浏览器渲染及落盘、外部文献管理器和全套测试待验。
+- 建单前核对 151 个 Issue（63 开放、88 关闭，其中 80 个带 `fixed-in-dev`，全库 `needs-human` 为 0）、132 条 Issue 评论、226 个 PR（7 个开放）、#78 七项、#87、#122 重复 #121 及两支账本和教训。两条指纹 `v4 dedupe` 均首次登记，建单后全库回读都只命中 #378。
+- 两个专属 Bot 在新会话中并行巡检，正式派发前在线守卫均为 6/6。整点 Close219 自动启动后检测到 7/6，两个 Open 会话结束并释放后回到 5/6。上次日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 于 2026-12-13T17:48:15Z 合入，2026-12-14T17:48:15Z 满 24 小时。
+
+<!-- loop-v4-open:open-20261214T163345Z result:NEW_FINDING issue:378 -->
