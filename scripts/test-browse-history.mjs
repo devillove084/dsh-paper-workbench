@@ -6,14 +6,32 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test, { after } from 'node:test'
+import { childEnvironment } from './loop/env.mjs'
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pb-history-'))
 process.env.DSH_PAPER_WORKBENCH_DATA = root
 const { createApi } = await import('../lib/index.js')
 const { normalizeBrowseHistory, normalizeHistoryItem } = await import('../lib/history.js')
+const store = await import('../lib/store.js')
 const api = createApi()
 after(() => fs.rm(root, { recursive: true, force: true }))
 const paper = { title: 'History paper', doi: '10.1234/demo', url: 'https://doi.org/10.1234/demo', source: 'openalex', abstract: 'MUST_NOT_PERSIST', items: [{ secret: 'MUST_NOT_PERSIST' }] }
+
+function coldRead() {
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import { createApi } from ${JSON.stringify(new URL('../lib/index.js', import.meta.url).href)}
+     const api = createApi()
+     const { state } = await api['ui.get']()
+     const { items } = await api['history.list']()
+     console.log(JSON.stringify({ state, items }))`], {
+    env: { ...childEnvironment({}), DSH_PAPER_WORKBENCH_DATA: root, PYTHONUTF8: '1', PB_FORCE_SYNTH_SAMPLE: '1', PADDLE_OCR_TOKEN: '' },
+    encoding: 'utf8', windowsHide: true, timeout: 15000,
+  })
+  assert.equal(child.status, 0, child.stderr || child.error?.message)
+  const { state, items } = JSON.parse(child.stdout)
+  assert.deepEqual(items, state.browseHistory)
+  return state
+}
 
 test('浏览历史持久化、去重并与并发阅读状态更新共存', async () => {
   assert.equal(typeof api['history.record'], 'function', '需要实际记录论文的历史 API')
@@ -90,13 +108,6 @@ for (const fault of ['EIO', 'invalid JSON']) {
         if (fault === 'invalid JSON') await fs.writeFile(file, original)
       }
       assert.deepEqual((await api['ui.get']()).state, before, 'same process reads old state after fault clears')
-      const coldRead = () => {
-        const child = spawnSync(process.execPath, ['--input-type=module', '-e',
-          `import {createApi} from ${JSON.stringify(new URL('../lib/index.js', import.meta.url).href)};console.log(JSON.stringify((await createApi()['ui.get']()).state))`],
-        { env: { ...process.env, DSH_PAPER_WORKBENCH_DATA: root }, encoding: 'utf8', windowsHide: true, timeout: 15000 })
-        assert.equal(child.status, 0, child.stderr || child.error?.message)
-        return JSON.parse(child.stdout)
-      }
       assert.deepEqual(coldRead(), before, 'new process reads old history, session and preferences')
       await api[method](args)
       const afterRetry = (await api['ui.get']()).state
@@ -171,6 +182,74 @@ test('RPC别名升级和同标识重访保留已有字段', async () => {
   assert.equal(items[0].arxivId, '2611.12345')
   assert.equal(items[0].url, first.url)
   await api['history.clear']({})
+})
+
+test('共享原文路径的 DOI 分别持久化，定向删除和清空保留阅读状态与论文', async () => {
+  const url = 'https://publisher.example/article'
+  const neighbor = { title: 'Neighbor', doi: '10.1234/neighbor', url: 'https://publisher.example/other' }
+  const alpha = { title: 'Alpha', doi: '10.1234/alpha', url }
+  const beta = { title: 'Beta', doi: '10.1234/beta', url }
+  const paperId = 'history-alpha'
+  await store.addPaper({ ...alpha, id: paperId })
+  await store.writeDoc(paperId, { paragraphs: [{ text: 'Preserved article text' }] })
+  const readPaper = () => Promise.all(['meta.json', 'doc.json'].map(name => fs.readFile(store.paperFile(paperId, name))))
+  const original = await readPaper()
+  await api['history.clear']()
+  await api['ui.set']({ state: { paperId, page: 7, nativeChat: { activeConv: 'history-control', width: 460 } } })
+  const { state: before } = await api['ui.get']()
+  for (const item of [neighbor, alpha, beta]) {
+    await api['history.record']({ item: { ...item, url: item.url + '?paper=' + item.title + '&signature=fixture#page=2' } })
+  }
+  async function verify(expected) {
+    const disk = await fs.readFile(path.join(root, 'ui.json'), 'utf8')
+    assert.doesNotMatch(disk, /\?paper=|signature=fixture|#page=2/)
+    const saved = JSON.parse(disk)
+    const { items } = await api['history.list']()
+    const cold = coldRead()
+    assert.deepEqual(items, saved.browseHistory)
+    assert.deepEqual(items, cold.browseHistory)
+    assert.deepEqual(items.map(({ id, title, doi, url }) => ({ id, title, doi, url })),
+      expected.map(item => ({ id: 'doi:' + item.doi, ...item })))
+    assert.deepEqual(cold, { ...before, browseHistory: items, updatedAt: saved.updatedAt })
+    assert.deepEqual(await readPaper(), original)
+  }
+  await verify([beta, alpha, neighbor])
+  await api['history.remove']({ id: 'doi:' + alpha.doi })
+  await verify([beta, neighbor])
+  await api['history.clear']()
+  await verify([])
+})
+
+test('旧记录的 URL 标识按现有 paperId 重建，删除时保留同路径的其他记录', async () => {
+  const url = 'https://publisher.example/article'
+  const old = { id: 'url:' + url, title: 'Local', paperId: 'local', url, lastViewedAt: '2026-11-18T00:00:00Z' }
+  await store.writeUiState({ browseHistory: [old] })
+  await api['history.record']({ item: { title: 'Another', paperId: 'another', url } })
+  await api['history.record']({ item: { title: 'Link only', url } })
+  const { items } = await api['history.list']()
+  assert.deepEqual(items.map(item => item.id), ['url:' + url, 'paper:another', 'paper:local'])
+  await api['history.remove']({ id: items[2].id })
+  assert.deepEqual(coldRead().browseHistory, items.slice(0, 2))
+  await api['history.clear']()
+})
+
+test('裁剪后相同的 URL 只合并无标识记录，弱别名和桥接记录不能合并不同 DOI', () => {
+  const url = 'https://publisher.example/article'
+  const lastViewedAt = '2026-11-18T00:00:00Z'
+  const a = { title: 'Alpha', doi: '10.1234/a', arxivId: '2611.12345', url, lastViewedAt }
+  const b = { title: 'Beta', doi: '10.1234/b', paperId: 'paper-b', url, lastViewedAt }
+  const weak = { title: 'Link only', url: url + '?paper=unknown', lastViewedAt }
+  const bridge = { title: 'Bridge', arxivId: a.arxivId, paperId: b.paperId, lastViewedAt }
+  for (const rows of [[a, b, weak], [weak, a, b], [a, weak, b]]) {
+    const items = normalizeBrowseHistory(rows)
+    assert.deepEqual(items.map(item => item.title).sort(), ['Alpha', 'Beta', 'Link only'])
+    assert.deepEqual(normalizeBrowseHistory(items), items)
+  }
+  for (const rows of [[a, b, bridge], [bridge, a, b], [b, bridge, a], [a, { ...b, arxivId: a.arxivId }]]) {
+    const items = normalizeBrowseHistory(rows)
+    assert.deepEqual(items.map(item => item.doi).sort(), [a.doi, b.doi])
+    assert.deepEqual(normalizeBrowseHistory(items), items)
+  }
 })
 
 test('URL仅保留origin和pathname，签名凭据、query与hash不落盘', async () => {
