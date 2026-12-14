@@ -2519,3 +2519,14 @@
 - 上次账本日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 于 2026-12-13T17:48:15Z 合入，至 2026-12-14T17:48:15Z 满 24 小时。本轮仅追加滚动账本。
 
 <!-- loop-v4-open:open-20261214T113333Z result:INCOMPLETE -->
+
+## Open212 · 2026-12-14T10:33:28Z · A 路 P2 · #376 · B 路 INCOMPLETE
+
+- 固定 `origin/dev` 为 `2edffc9742cb373ce859f6bd32abd4777a9a1052`，tree `be908720515982f80cf4dd29afb01d6236e0271e`。[CI 49248844893](https://github.com/qianxi-00/dsh-paper-workbench/actions/runs/49248844893) 六项通过。建单前核对 `4370b5e634f0501eff3642b2dcb84e3f64d5e220`，期间只更新了版本和变更日志。
+- **open-a · NEW_FINDING**　`classify-tag-only-apply-drops-secondary-topics` → [#376](https://github.com/qianxi-00/dsh-paper-workbench/issues/376)。本地规则无建议时，用户仅改标签，智能分类预览仍提交首个分类并覆盖原数组。按第二分类检索从 3 篇降至 2 篇，冷读和回收站恢复后仍少 1 篇。直接仅提交标签保留原分类。见 `assets/app/app.js:3313–3315,3346–3358,3588–3590`、`lib/classify.js:776–791`、`lib/store.js:765–776`。
+- Windows / Node v24.22.3，仓内 DOM/VM 及真实 API、存储与检索。两次独立临时库复现，每次暖态 24 通过、4 失败，冷读 15 通过、4 失败，夹具错误 0。`node scripts/test-classify.mjs` 7 通过。未覆盖真实 DSH、物理浏览器、外部模型、外置数据库、跨平台及全量测试。
+- **open-b · NOT_DISPATCHED**　在线守卫多次报 6/6 或 7/6。A 路结束归还槽位后复核仍达上限，体验与文档巡检顺延。
+- 建单前核对全部 150 个 Issue（63 开放、87 关闭，已关闭 `fixed-in-dev` 79 个、`needs-human` 0 个）、126 条评论、#78 的 7 项、#87、8 个开放 PR 和双分支账本及教训。#103 涉及索引写入分叉，#179 涉及旧列表覆盖，#255 涉及逐篇写入失败。本例成功提交了截短的分类数组。`v4 dedupe` 首次登记返回 `duplicate=false`，新增 1 单。
+- 上次日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 合入于 2026-12-13T17:48:15Z。至 2026-12-14T17:48:15Z 满 24 小时，本轮追加滚动账本。
+
+<!-- loop-v4-open:open-20261214T103328Z fingerprint:classify-tag-only-apply-drops-secondary-topics issue:376 -->
