@@ -2472,3 +2472,13 @@
 - **收口与验证范围**：执行精确guard --session本chat --release返回released=false/activeCount1，确认本轮登记前已被拒绝；本轮无worker槽位，不释放其他轮守卫。证据根`~/loop/dsh-paper-workbench/open-20261214T023057Z`，仅精简diagnostic/ledger-proof文件，无封卷。未跑产品专项、完整npm/CI、真实DSH/浏览器、用户库、模型/OCR或其他OS验证。
 
 <!-- loop-v4-open:open-20261214T023057Z result:INCOMPLETE issue:362 -->
+
+## Open206 · 2026-12-14T04:33:13Z · INCOMPLETE / DISPATCH_DEFERRED
+
+- 固定 `origin/dev` 为 `1574844da3932f25149b48951a5d4fec40ae42e4`，tree `298f40122d998c3454a29f76821e1fdf62d72968`。Leader 会话 `7a725a31-1a59-42de-9860-f5bb46f84b89`。
+- 在线守卫首次检查及 3 次重试均在登记前返回 `Orca session snapshot incomplete; guard deferred`。默认查询仅返回 200/204 行，`truncated=true`。只读对照 `--limit 2000` 得到 204 行、`truncated=false`、遗漏主机 0，目标范围内仅本轮 Leader 运行，活动 worker 为 0。
+- `open-a` 与 `open-b` 均为 `NOT_DISPATCHED`，两路产品巡检均未执行。`v4 dedupe` 判定 `loop-v4-native-snapshot-default-row-limit-blocks-dispatch` 重复，GitHub 和滚动账本均指向 [#362](https://github.com/qianxi-00/dsh-paper-workbench/issues/362)。新增 Issue 0。
+- GitHub 全分页核对 149 个 Issue（63 开放、86 关闭，其中 78 个已关闭且带 `fixed-in-dev`，`needs-human` 共 0）、123 条 Issue 评论及 6 个开放 PR，包含 #78 的 7 项与已关闭的 #87。已比对两分支账本及 LESSONS，L-015 的 Seen 为 4，规则已在 AGENTS.md 第 55–56 行。
+- 上次日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 于 2026-12-13T17:48:15Z 合入，下一次满 24 小时为 2026-12-14T17:48:15Z。本轮仅更新滚动账本。
+
+<!-- loop-v4-open:open-20261214T043313Z result:INCOMPLETE issue:362 -->
