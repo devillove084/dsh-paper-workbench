@@ -35,15 +35,15 @@ import './fixtures/loop-lock-regression.mjs'
 
 function mkTemp(prefix) { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)) }
 
-test('launchSpec pins codex + xingchiapi/gpt-6.1-sol + xhigh and disables nested subagents', () => {
+test('launchSpec pins codex + xingchiapi/gpt-6.3-astra + ultra and disables nested subagents', () => {
   const spec = launchSpec()
   assert.equal(spec.agent, 'codex')
-  assert.equal(spec.model, 'xingchiapi/gpt-6.1-sol')
-  assert.equal(spec.effort, 'xhigh')
+  assert.equal(spec.model, 'xingchiapi/gpt-6.3-astra')
+  assert.equal(spec.effort, 'ultra')
   assert.equal(spec.allowNestedSubagents, false)
   assert.equal(spec.maxConcurrency, 6)
-  assert.deepEqual(spec.argv, ['--agent', 'codex', '--model', 'xingchiapi/gpt-6.1-sol', '--effort', 'xhigh'])
-  assert.throws(() => launchSpec({ effort: 'max' }), /xhigh/)
+  assert.deepEqual(spec.argv, ['--agent', 'codex', '--model', 'xingchiapi/gpt-6.3-astra', '--effort', 'ultra'])
+  assert.throws(() => launchSpec({ effort: 'max' }), /ultra/)
   assert.throws(() => launchSpec({ allowNestedSubagents: true }), /subagent/i)
   assert.throws(() => launchSpec({ model: 'other/model' }), /model/)
   assert.throws(() => launchSpec({ maxConcurrency: 7 }), /maxConcurrency/)
@@ -123,7 +123,7 @@ test('claim lock prevents duplicate issue ownership across rounds and checkpoint
       branch: 'agent/fix-42', sha: 'a'.repeat(40), worktree: wt, turnsUsed: 72,
       reason: 'turn-budget-handoff', summary: 'Implemented fix and unit test', nextStep: 'Run independent QA on commit aaa...',
     })
-    assert.equal(cp.checkpoint.resumeSpec.effort, 'xhigh')
+    assert.equal(cp.checkpoint.resumeSpec.effort, 'ultra')
     assert.equal(JSON.parse(fs.readFileSync(path.join(wt, '.loop-checkpoint.json'), 'utf8')).nextStep, 'Run independent QA on commit aaa...')
     assert.equal(readState(dir).claims['42'].stage, 'FEATURE_QA')
 
