@@ -42,7 +42,7 @@ node scripts/loop/v4.mjs env-check
 node scripts/loop/v4.mjs release-verify --state FILE --phase canary|probe|stable|close
 
 node scripts/loop/cleanup.mjs [--repo-root PATH] [--dir LOOP_STATE_DIR] [--apply] [--no-remote] [--branch B]
-node scripts/loop/market.mjs --version X.Y.Z [--apply] [--force-patch]
+node scripts/loop/market.mjs --version X.Y.Z [--apply] [--skip-patch]
 ```
 
 默认轻量状态目录为 `~/loop/dsh-paper-workbench/v4`（测试必须传临时 `--dir`，严禁污染真实状态目录）。`npm test` 与 `posttest` 通过 [run-tests.mjs](../../scripts/run-tests.mjs) 按 worker 独立临时目录并发执行（PR #88 提速改造）。
@@ -81,5 +81,5 @@ apply 在每次移除前重新核验。只对已登记工作区调用无 force �
 
 - 发布核心门禁继续由受保护的 [release.yml](../../.github/workflows/release.yml) 与 [release-candidate-cli.mjs](../../scripts/release-candidate-cli.mjs) 守护（`release-qa` / `release` 双环境签名 + 6 矩阵 CI + canary 探针 + 不可变 tag/integrity）。
 - 发布级别由 `node scripts/loop/v4.mjs release-plan` 统一判定，且**版本号与 `CHANGELOG.md` 仅在发布列车调度时更新**：
-  - **Patch（`1.3.x`）**：无 `feat:`、自上次 Minor 累计 `< 5` 个 Patch 且无 `release:minor` 标签 → **2 小时** canary（探针最大间隔 **`75m`**），**不提**插件市场 PR；
+  - **Patch（`1.3.x`）**：无 `feat:`、自上次 Minor 累计 `< 5` 个 Patch 且无 `release:minor` 标签 → **2 小时** canary（探针最大间隔 **`75m`**），`verify-close` 通过后同样自动执行 `market.mjs --version X.Y.Z --apply` 提插件市场更新 PR；
   - **Minor（`1.4.0`）**：满足任一条件（提交含 `feat:`、累计 `>= 5` 个 Patch、或含 `release:minor` 标签）→ **24 小时** canary（探针最大间隔 **`135m`**），`stable` + `main` + `verify-close` 同步核验通过后由 `close-release` 执行 `market.mjs --version X.Y.Z --apply` 自动向 **Awesome DSH Plugin** 提更新 PR（缺跨仓权限退化为 compare URL）并跑 `distribution:check` 与 Bruce ≥ 5 stars 探测。

@@ -604,7 +604,7 @@ export function planNextRelease({ currentVersion, commits = [], patchesSinceMino
     tier: 'patch',
     nextVersion: `${major}.${minor}.${patch + 1}`,
     canaryHours: 2,
-    marketPr: false,
+    marketPr: true,
     reasons: [`${commits.length} non-feat commit(s); patchesSinceMinor=${patchCount}`],
   }
 }

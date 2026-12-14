@@ -267,11 +267,12 @@ test('real temporary Git repo cleanup removes only merged clean Loop worktrees a
   }
 })
 
-test('market PR helper enforces Minor/Major policy, patches Awesome YAML, builds compare fallback and checks Bruce stars', () => {
+test('market PR helper accepts Patch/Minor/Major formal releases, rejects canary, patches Awesome YAML, builds compare fallback and checks Bruce stars', () => {
   assert.equal(shouldSubmitMarketPr('1.3.0').eligible, true)
   assert.equal(shouldSubmitMarketPr('2.0.0').kind, 'major')
-  assert.equal(shouldSubmitMarketPr('1.3.1').eligible, false)
-  assert.equal(shouldSubmitMarketPr('1.3.1', { forcePatch: true }).eligible, true)
+  assert.equal(shouldSubmitMarketPr('1.3.1').eligible, true)
+  assert.equal(shouldSubmitMarketPr('1.3.1').kind, 'patch')
+  assert.equal(shouldSubmitMarketPr('1.3.1', { skipPatch: true }).eligible, false)
   assert.equal(shouldSubmitMarketPr('1.3.0-canary.1').eligible, false)
 
   const sampleYaml = `name: dsh-paper-workbench\nversion: "1.2.0"\ntarball: https://github.com/qianxi-00/dsh-paper-workbench/releases/download/v1.2.0/dsh-paper-workbench-1.2.0.tgz\n`
@@ -408,7 +409,7 @@ test('rework circuit breaker triggers at 3 attempts, blocks active claim with ne
   }
 })
 
-test('planNextRelease classifies none, patch (2h) and minor (24h + marketPr) triggers via API and CLI', async () => {
+test('planNextRelease classifies none, patch (2h + marketPr) and minor (24h + marketPr) triggers via API and CLI', async () => {
   const dir = mkTemp('loop-v4-plan-')
   try {
     for (const bad of ['', '1.3', '01.3.0', 'v1.3.0', '1.3.0-canary.1', null]) {
@@ -428,7 +429,7 @@ test('planNextRelease classifies none, patch (2h) and minor (24h + marketPr) tri
     assert.equal(patchPlan.tier, 'patch')
     assert.equal(patchPlan.nextVersion, '1.3.1')
     assert.equal(patchPlan.canaryHours, 2)
-    assert.equal(patchPlan.marketPr, false)
+    assert.equal(patchPlan.marketPr, true)
 
     for (const commits of [
       ['fix: a', 'feat(reader): new view'],
