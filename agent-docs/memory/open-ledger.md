@@ -2539,3 +2539,13 @@
 - 上次账本日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 于 2026-12-13T17:48:15Z 合入，至 2026-12-14T17:48:15Z 满 24 小时。本轮仅追加滚动账本。
 
 <!-- loop-v4-open:open-20261214T123333Z result:INCOMPLETE -->
+
+## Open215 · 2026-12-14T13:34:59Z · INCOMPLETE
+
+- 固定 `origin/dev` 为 `4370b5e634f0501eff3642b2dcb84e3f64d5e220`，tree `c44ad10027b12a468ce3d248a9c128153270ea97`。[CI 49273507845](https://github.com/qianxi-00/dsh-paper-workbench/actions/runs/49273507845) 六项通过。
+- **open-b · INCOMPLETE**　登记 Leader 后并发为 5/6，优先补上轮顺延的 B 路。B 路核对固定目录树及 #144、#371、#376 后因上游服务繁忙中断。文库打开论文、翻页、切篇再返回时的显示页与保存页仍待隔离验证。复核时需与 #156 已修复的连续翻页定时保存首个页码问题区分。
+- **open-a · NOT_DISPATCHED**　B 路登记后并发为 6/6。原 B 会话结束并释放后，重试派发前的前三次检查分别为 7/6、8/6、8/6，后续复核仍达上限。A 路与 B 路新会话重试均顺延。无可复现的新候选，新增 Issue 0。
+- 已核对全部 151 个 Issue（64 开放、87 关闭，其中 79 个带 `fixed-in-dev`，全库 `needs-human` 为 0）、130 条 Issue 评论、#78 的七项、#87、#122、8 个开放 PR 及 `dev` 与 `agent/loop-memory` 两支的账本和教训。
+- 上次账本日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 合入于 2026-12-13T17:48:15Z，至 2026-12-14T17:48:15Z 满 24 小时。
+
+<!-- loop-v4-open:open-20261214T133459Z result:INCOMPLETE -->
