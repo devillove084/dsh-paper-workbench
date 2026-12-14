@@ -2151,7 +2151,7 @@ async function openPaper(id, options = {}) {
     state.current = value
     loaded = true
     const wantedPage = restore && Number(restore.page) > 0 ? Number(restore.page) : value.meta.lastReadPage || 1
-    state.page = Math.max(1, Math.min(wantedPage, value.meta.pageCount || 1))
+    state.page = normalizePage(wantedPage, value.meta.pageCount || 1)
     state.pageInfo = null
     state.blocks = []
     state.card = null
@@ -2266,6 +2266,14 @@ async function openPaper(id, options = {}) {
   }
 }
 
+/** 页码输入与历史位置统一截去小数，再限幅；请求、显示和持久化共享同一整数。 */
+function normalizePage(page, total) {
+  const value = Number(page)
+  const integer = Number.isFinite(value) ? Math.trunc(value) : 1
+  const limit = Number.isSafeInteger(total) && total > 0 ? total : Number.MAX_SAFE_INTEGER
+  return Math.max(1, Math.min(integer, limit))
+}
+
 /** 取一页页图/文本块；不负责 render，调用方决定何时重绘（避免打开论文时闪屏多次）。 */
 async function loadPage(page, seq = state.openSeq) {
   if (!state.current) return
@@ -2274,7 +2282,7 @@ async function loadPage(page, seq = state.openSeq) {
   const tab = state.tab
   const stale = () => navigation !== state.pageNavigation || seq !== state.openSeq || state.tab !== tab || state.current?.meta.id !== meta.id
   const total = meta.pageCount || 0
-  let target = Math.max(1, Math.min(Number(page) || 1, total || Number(page) || 1))
+  let target = normalizePage(page, total)
   state.page = target
   state.pendingPage = target
   try {
@@ -4933,7 +4941,7 @@ function renderParagraph(paragraph) {
 function jumpToPage(page) {
   // 引用 [p.N]、目录跳转、搜索命中都走这里：切到原文页并滚到那一页
   const total = (state.current && state.current.meta && state.current.meta.pageCount) || 0
-  const target = Math.max(1, Math.min(Number(page) || 1, total || Number(page) || 1))
+  const target = normalizePage(page, total)
   state.tab = 'page'
   state.page = target
   state.pendingPage = target
@@ -5576,7 +5584,7 @@ function renderPagePane() {
         h('input', {
           type: 'text',
           value: state.page,
-          title: '输入页码跳到该页',
+          title: '输入页码跳到该页（小数取整数部分）',
           onchange: (event) => jumpToPage(Number(event.target.value) || 1),
         }),
         h('span', { class: 'muted' }, '/ ' + (total || '?')),

@@ -2644,6 +2644,8 @@ try {
   await checkFeedSubscriptionState(check, fixture, store, createApi)
   const { checkSessionSave } = await import('./fixtures/session-save.mjs')
   await checkSessionSave(check, fixture, store, annotationApi)
+  const { checkReaderPageNumber } = await import('./fixtures/reader-page-number.mjs')
+  await checkReaderPageNumber(check, fixture, Element, store, annotationApi)
   const { checkExportDelivery } = await import('./fixtures/export-delivery.mjs')
   await checkExportDelivery(check, fixture)
 } finally {
