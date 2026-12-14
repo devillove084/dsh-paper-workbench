@@ -2449,3 +2449,14 @@
 - **交付与边界**：运行态证据diagnostic.json及Issue正文附父1060，源快照根`~/loop/dsh-paper-workbench/open-20261214T003054Z`；无封卷。本轮精确release本人guard并确认不存在，无workerguard可释放；不动Close142 claim/guard、旧轮状态、merge-lock或发布审批。后续Close依GitHub优先级处理362；全套npm/CI、真实DSH/浏览器/模型/OCR/用户库与其他OS均未测。
 
 <!-- loop-v4-open:open-20261214T003054Z result:INCOMPLETE issue:362 -->
+## Open204 · 2026-12-14T01:31:13Z · INCOMPLETE / DISPATCH_DEFERRED
+
+- **本轮裁决**：A/B两路均NOT_DISPATCHED/INCOMPLETE；新增Issue0，不将未执行产品巡检记为NO_NEW_FINDING。固定dev `9ff6bb95b250aa8c8050bb47fea1d7cf56269395`、tree `2dbafde78de6358ff40c26685ed080c427615add`，主checkout dev干净。Leader chat `bef36476-9309-4094-830e-e4a6e268fef6`，父事项1064。
+- **在线守卫**：`node scripts/loop/v4.mjs guard --role leader --round open-20261214T013113Z --session bef36476-9309-4094-830e-e4a6e268fef6` 共3次均exit1：`Orca session snapshot incomplete; guard deferred`。原生默认worktree ps返回200行/truncated=true，显式--limit2000返回203行/truncated=false；均仅local且omittedHostIds=[]。完整对照及agent list均仅本Leader与close chat `4cb3297f-34b5-42fe-b7a3-b893987af634` working，未以该对照代替在线守卫。
+- **故障去重与不派发**：现象和fingerprint `loop-v4-native-snapshot-default-row-limit-blocks-dispatch` 与OPEN+bug [#362](https://github.com/qianxi-00/dsh-paper-workbench/issues/362) 相同；v4 dedupe duplicate=true（本地旧记录issue仍null，GitHub/账本明确对应362），不重复建单、不追加同质评论。不改守卫、不启offline、不删除工作区或另起裸worker，无A/B新chat、subagent及needs_you。
+- **GitHub及记忆核对**：全分页149业务Issue=64OPEN/85CLOSED，其中77CLOSED+fixed-in-dev、0needs-human；213全状态PR、8OPEN，其中指向dev仅PR361；135条Issue评论。双支ledger/LESSONS全文取原始blob并核查范围/指纹；含#78七项、closed+fixed-in-dev #87及#107/#134/#350；同故障关键词只命中362。
+- **既有开发边界**：PR361仍OPEN/Draft，head `f550648922a1b83b346a94dd1cfb8d9eb9d3e503`，六矩阵CI `49190799095` 全SUCCESS；返工与后续独立QA由原Close202父事项1058继续负责，本轮未重复派发、合并或关闭142，不把CI绿视为QA通过。
+- **账本与教训**：最近日更PR351 mergedAt=2026-12-13T17:48:15Z，下一24h门槛2026-12-14T17:48:15Z，未到期不提新账本PR。两支L-015 Seen4的严格JSON读改写及提交后partial/committed规则已在AGENTS§4，无新增重复晋升。仅在agent/loop-memory追加本段，保留原始Buffer历史前缀，普通非force push后远端逐字核验。
+- **交付与收口**：证据根 `C:/Users/15146/loop/dsh-paper-workbench/open-20261214T013113Z`，diagnostic.json及ledger-proof.json附父事项，无封卷。精确release本人guard返回released=false/activeCount2，确认本轮从未登记；无本轮worker守卫，保留其他轮guard/claim/merge-lock与发布授权状态。未执行产品专项、完整npm/CI、真实DSH/浏览器、用户文库、模型/OCR或其他OS验证。
+
+<!-- loop-v4-open:open-20261214T013113Z result:INCOMPLETE issue:362 -->
