@@ -15,6 +15,7 @@ export const SUITES = {
     { id: 'scripts/test-loop-v4.mjs', runtime: 'node', args: ['scripts/test-loop-v4.mjs'] },
     { id: 'scripts/test-search-pagination.mjs', runtime: 'node', args: ['scripts/test-search-pagination.mjs'] },
     { id: 'scripts/test-reader-bridge.mjs', runtime: 'node', args: ['scripts/test-reader-bridge.mjs'] },
+    { id: 'scripts/test-reader-zoom.mjs', runtime: 'node', args: ['scripts/test-reader-zoom.mjs'] },
     { id: 'scripts/test-arxiv-feed.mjs', runtime: 'node', args: ['scripts/test-arxiv-feed.mjs'] },
     { id: 'scripts/test-bilingual-pdf.mjs', runtime: 'node', args: ['scripts/test-bilingual-pdf.mjs'] },
     { id: 'scripts/test-release-safety.mjs', runtime: 'node', args: ['scripts/test-release-safety.mjs'] },

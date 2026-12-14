@@ -2880,6 +2880,7 @@ function render(force = false) {
   const previousScroll = state.compareScrollTop || 0
   const previousAnchor = previousScroll > 0 && state.compareAnchor ? { ...state.compareAnchor } : null
   const previousPageScroll = state.pageScrollTop || 0
+  const previousPageLeft = pendingScrollReset ? 0 : pageEl?.scrollLeft || 0
   const previousOutline = (document.querySelector('.outline') || {}).scrollTop || 0
   // 重绘会换掉输入框节点：正在对话里打字时把焦点与光标还回去
   const focusChat = !!(document.activeElement && document.activeElement.id === 'chat-input')
@@ -2965,14 +2966,19 @@ function render(force = false) {
   if (outline && previousOutline) outline.scrollTop = previousOutline
   const pageScroller = document.querySelector('.page-scroll')
   if (pageScroller) {
-    // 跳转/缩放：滚到目标页顶部；普通重绘：回到原来的滚动位置
+    // 短页居中，避免缩小后视口中线落到下一页。长页仍从页首开始。
     if (state.pendingPage) {
       const target = pageScroller.querySelector('[data-page="' + state.pendingPage + '"]')
-      if (target) pageScroller.scrollTop += target.getBoundingClientRect().top - pageScroller.getBoundingClientRect().top
+      if (target) {
+        const rect = target.getBoundingClientRect()
+        const offset = rect.height < pageScroller.clientHeight ? (pageScroller.clientHeight - rect.height) / 2 : 0
+        pageScroller.scrollTop += rect.top - pageScroller.getBoundingClientRect().top - offset
+      }
       state.pageScrollTop = pageScroller.scrollTop
       state.pendingPage = 0
-    } else if (previousPageScroll) {
+    } else {
       pageScroller.scrollTop = previousPageScroll
+      pageScroller.scrollLeft = previousPageLeft
     }
     setupPageScroll(pageScroller)
   }
@@ -5816,7 +5822,11 @@ function renderCropOverlay(meta, page, wrap) {
 }
 
 function renderPageBlock(meta, page) {
-  const wrap = h('div', { class: 'page-wrap' + (state.cropMode ? ' crop-mode' : ''), 'data-page': String(page) })
+  const wrap = h('div', {
+    class: 'page-wrap' + (state.cropMode ? ' crop-mode' : ''),
+    'data-page': String(page),
+    style: { width: Math.round(state.zoom * 100) + '%' },
+  })
   const image = h('img', { 'data-src': pageImageSrc(meta, page), alt: 'p.' + page, draggable: false })
   image.style.aspectRatio = pageRatio(page)
   image.addEventListener('load', () => {
@@ -5865,6 +5875,10 @@ function setupPageScroll(stage) {
   const seq = state.openSeq
   let navigation = state.pageNavigation
   const current = () => seq === state.openSeq && state.current?.meta.id === meta?.id && state.tab === 'page' && document.querySelector('.page-scroll') === stage
+  // 首尾短页可能无法居中。保留完整可见的目标页，直到读者纵向滚动。
+  const anchor = stage.querySelector('.page-wrap[data-page="' + state.page + '"]')?.getBoundingClientRect()
+  const viewport = stage.getBoundingClientRect()
+  let anchoredTop = anchor && anchor.top >= viewport.top && anchor.bottom <= viewport.bottom ? stage.scrollTop : null
   let lastVisiblePage = state.page
   const pageAtReadingLine = () => {
     const viewport = stage.getBoundingClientRect()
@@ -5923,6 +5937,7 @@ function setupPageScroll(stage) {
     (entries) => {
       // disconnect() 不撤回已经排队的通知；旧 DOM / 旧导航的通知没有写权限。
       if (!current() || state.pageSpy !== spy || navigation !== state.pageNavigation) return
+      if (anchoredTop !== null) return
       for (const entry of entries) {
         if (!entry.isIntersecting) continue
         const page = Number(entry.target.getAttribute('data-page'))
@@ -5957,6 +5972,10 @@ function setupPageScroll(stage) {
     () => {
       if (!current() || state.pageSpy !== spy) return
       state.pageScrollTop = stage.scrollTop
+      if (anchoredTop !== null && stage.scrollTop !== anchoredTop) {
+        anchoredTop = null
+        if (navigation === state.pageNavigation) commitPage(pageAtReadingLine())
+      }
       saveSessionSoon()
     },
     { passive: true },
