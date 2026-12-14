@@ -194,7 +194,7 @@ async function fixture(options = {}) {
   const main = host.core.entriesOfSlot('main')
   assert.equal(main.length, 1, 'exactly one usable Workbench registration survives')
   Workbench = main[0].component
-  props = main[0].children ? { SessionProvider, renderSlot() { return null } } : {}
+  props = main[0].children ? { SessionProvider, renderSlot(name, slotProps) { return { type: 'native-slot', props: { name, ...(slotProps || {}) }, children: [] } } } : {}
   assert.equal(typeof Workbench, 'function', 'apply must register the real main Workbench')
   async function settle() {
     for (let turn = 0; turn < 24; turn++) {
