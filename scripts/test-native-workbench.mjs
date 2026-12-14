@@ -194,7 +194,7 @@ async function fixture(options = {}) {
   const main = host.core.entriesOfSlot('main')
   assert.equal(main.length, 1, 'exactly one usable Workbench registration survives')
   Workbench = main[0].component
-  props = main[0].children ? { SessionProvider, renderSlot() { return null } } : {}
+  props = main[0].children ? { SessionProvider, renderSlot(name, slotProps) { return { type: 'native-slot', props: { name, ...(slotProps || {}) }, children: [] } } } : {}
   assert.equal(typeof Workbench, 'function', 'apply must register the real main Workbench')
   async function settle() {
     for (let turn = 0; turn < 24; turn++) {
@@ -691,6 +691,52 @@ await check('an unconfirmed crop prompt is not retried after the host may have a
     assert.equal(f.submissions.length, 1)
     assert.equal(f.result('uncertain-crop')?.ok, false)
     assert.ok(f.references.every(record => record.cancels === 0))
+  })
+})
+
+await check('DSH 0.3.0+ embedded conversation.content receives onWorkspaceSelected and rejects safely with toast', async () => {
+  await withFixture({}, async f => {
+    const provider = f.nodes(node => node.type === f.SessionProvider)[0]
+    assert.ok(provider, 'SessionProvider should mount')
+    const nativeSlotNode = f.nodes(node => node.type === 'native-slot', provider)[0]
+    assert.ok(nativeSlotNode, 'native slot should render inside SessionProvider')
+    const NativeConversation = f.host.core.entriesOfSlot('paper-workbench.native')[0]?.component
+    assert.equal(typeof NativeConversation, 'function')
+    let factoryCall = null
+    NativeConversation({
+      ...nativeSlotNode.props,
+      useSession: fn => fn({ blank: true, openState: 'open', promptAttempted: false, running: false }),
+      useConversation: fn => fn({ activeTargets: new Set() }),
+      useSessions: fn => fn({ byId: { [nativeSlotNode.props.sessionId]: { blank: true } } }),
+      renderFactorySlot(name, factoryProps) { factoryCall = { name, factoryProps }; return null },
+    })
+    assert.equal(factoryCall?.name, 'conversation.content')
+    assert.equal(factoryCall?.factoryProps?.variant, 'embedded')
+    assert.equal(typeof factoryCall?.factoryProps?.onWorkspaceSelected, 'function')
+    await assert.rejects(() => factoryCall.factoryProps.onWorkspaceSelected('ws-other', () => {}), /论文工作区/)
+    await f.settle()
+    assert.ok(f.text().includes('论文对话固定在「论文」工作区'), 'toast should explain fixed paper workspace')
+  })
+})
+
+await check('native opener renders as right-middle vertical edge tab avoiding bottom-right corner and expands panel on click', async () => {
+  await withFixture({ stored: { open: false, width: 440, activeConv: 'a' } }, async f => {
+    const styleText = f.nodes(node => node.type === 'style').map(node => f.text(node)).join('\n')
+    const openerRule = styleText.match(/\.pb-native-opener\{([^}]+)\}/)?.[1] || ''
+    assert.ok(openerRule, 'must define .pb-native-opener CSS rule')
+    assert.match(openerRule, /right\s*:\s*0\b/, 'opener must dock to right edge')
+    assert.match(openerRule, /top\s*:\s*50%/, 'opener must sit at vertical middle')
+    assert.match(openerRule, /writing-mode\s*:\s*vertical-rl/, 'opener must render as vertical edge tab')
+    assert.doesNotMatch(openerRule, /bottom\s*:\s*18px/, 'opener must not collide with DSH bottom-right widget')
+    const opener = f.button('打开论文对话')
+    assert.equal(opener.props.className, 'pb-native-opener')
+    assert.equal(opener.props.title, '展开论文对话面板')
+    assert.equal(opener.props['aria-label'], '打开论文对话')
+    assert.equal(f.nativeState().open, false)
+    opener.props.onClick()
+    await f.settle()
+    assert.equal(f.nativeState().open, true)
+    assert.ok(f.nodes(node => node.type === f.SessionProvider)[0], 'clicking opener must mount native SessionProvider')
   })
 })
 console.log(`\nPASS ${passed} / FAIL 0`)

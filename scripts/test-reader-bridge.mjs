@@ -137,7 +137,7 @@ async function fixture(search = '?embed=1&native=1', transport = async () => und
   vm.runInContext(source, context, { filename: 'assets/app/app.js' })
   const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); assert.deepEqual(errors, [], 'application boot should succeed') }
   await settle()
-  return { window, document, app, toast, messages, requests, observers, downloads, values, timers, media, api: window.__pb, settle,
+  return { context, window, document, app, toast, messages, requests, observers, downloads, values, timers, media, api: window.__pb, settle,
     session() { return JSON.parse(JSON.stringify(vm.runInContext('loadSession()', context))) },
     dispose() { for (const timer of timers.values()) clearTimeout(timer.native); timers.clear() },
     async flushSave() { for (const [id, timer] of [...timers]) if (timer.ms === 400) { clearTimeout(timer.native); timers.delete(id); timer.fn() } await settle() },
@@ -1156,10 +1156,10 @@ for (const remote of ['older', 'missing', 'failure', 'empty-local']) {
   })
 }
 await check('newer remote layout, tree and dark override old dedicated caches and stay normalized', async () => {
-  const layout = { side: 300, outline: 240, chat: 500, sideOpen: true, outlineOpen: false, chatOpen: false }
+  const layout = { side: 300, outline: 240, chat: 500, comments: 320, sideOpen: true, outlineOpen: false, chatOpen: false, commentsOpen: false }
   const seed = [
     [preferenceKeys.SESSION, JSON.stringify({ paperId: 'paper-a', at: '2000-01-01T00:00:00.000Z' })],
-    [preferenceKeys.LAYOUT, JSON.stringify({ ...layout, side: 220, outlineOpen: true })],
+    [preferenceKeys.LAYOUT, JSON.stringify({ ...layout, side: 220, outlineOpen: true, commentsOpen: true })],
     [preferenceKeys.TREE, JSON.stringify(['old-topic'])], [preferenceKeys.DARK, '0'],
   ]
   await annotationApi['ui.set']({ state: { paperId: 'paper-b', layout, expanded: ['new-topic'], dark: 2 } })
@@ -1632,8 +1632,16 @@ try {
       const reconnected = f.streams.at(-1)
       fallback.frame({ kind: 'message', role: 'assistant', text: 'STALE_RECONNECT' }); fallback.end(); await f.settle()
       assert.equal(f.api.state.session.streaming, true)
-      f.window.prompt = () => '  Renamed   control  '
-      await f.click('改名')
+      await f.menu()
+      const renamePending = f.button('改名').emit('click')
+      await f.settle()
+      const titleInput = f.document.querySelector('[data-input-modal] [data-field="title"]')
+      assert.ok(titleInput, 'rename should open built-in input modal')
+      titleInput.value = '  Renamed   control  '
+      await titleInput.emit('input')
+      await f.document.querySelector('[data-input-modal] [data-modal-confirm]').emit('click')
+      await renamePending
+      await f.settle()
       assert.equal(f.document.querySelector('.conv-name-text').textContent, 'Renamed control')
       assert.equal((await annotationApi['conv.list']()).items[0].title, 'Renamed control')
       await f.click('＋ 新建')
@@ -1865,7 +1873,7 @@ try {
           const pending = annotationApi[method](args); pendingSaves.push(pending); return response(await pending)
         }
       })
-      f.window.prompt = () => { prompts++; return 'New selection note' }
+      // No window.prompt stub: addHighlight opens built-in input modal after geometry passes.
       await f.open()
       assert.deepEqual(f.api.state.current.notes.highlights, [existing], 'open must load the existing real notes')
       await f.document.querySelector('[data-tab="page"]').emit('click'); await f.settle()
@@ -1893,7 +1901,17 @@ try {
       if (scenario.startsWith('collapsed') || !cross) f.window.getSelection = () => null
       if (scenario === 'changed-selection') f.window.getSelection = () => ({ ...selection, getRangeAt: () => ({ ...range, endContainer: spans[0], getClientRects: () => [first] }) })
       await f.document.emit('selectionchange')
-      await button.emit('click'); await Promise.all(pendingSaves); await f.settle()
+      const highlightPending = button.emit('click')
+      await f.settle()
+      const noteModal = f.document.querySelector('[data-input-modal]')
+      if (noteModal) {
+        prompts++
+        const noteInput = noteModal.querySelector('[data-field="note"]')
+        noteInput.value = 'New selection note'
+        await noteInput.emit('input')
+        await noteModal.querySelector('[data-modal-confirm]').emit('click')
+      }
+      await highlightPending; await Promise.all(pendingSaves); await f.settle()
       f.window.getSelection = () => null
       await f.document.emit('selectionchange'); await f.settle()
       const saved = await annotationApi['notes.get']({ id: paper.id })
@@ -2316,7 +2334,7 @@ try {
       await f.button('导出 Markdown').emit('click'); await f.settle()
       assert.equal(f.downloads.length, 1)
       assert.match(await f.downloads[0].blob.text(), /修订结论 42/)
-      assert.match(f.toast.textContent, /已导出研读归档/)
+      assert.match(f.toast.textContent, /已发起文件下载/)
       failOnce()
       let exportError
       try { await annotationApi['paper.exportMarkdown']({ id, includeTrans: false }) } catch (error) { exportError = error }
@@ -2327,7 +2345,7 @@ try {
       assert.match(f.document.querySelector('.study-note-body').textContent, /修订结论 42/)
       await f.button('导出 Markdown').emit('click'); await f.settle()
       assert.match(await f.downloads.at(-1).blob.text(), /修订结论 42/)
-      assert.match(f.toast.textContent, /已导出研读归档/)
+      assert.match(f.toast.textContent, /已发起文件下载/)
       const retry = await annotationApi['paper.exportMarkdown']({ id, includeTrans: false })
       assert.equal(retry.markdown, normal.markdown)
       await annotationApi['studyNotes.clear']({ id })
@@ -2644,6 +2662,10 @@ try {
   await checkFeedSubscriptionState(check, fixture, store, createApi)
   const { checkSessionSave } = await import('./fixtures/session-save.mjs')
   await checkSessionSave(check, fixture, store, annotationApi)
+  const { checkReaderPageNumber } = await import('./fixtures/reader-page-number.mjs')
+  await checkReaderPageNumber(check, fixture, Element, store, annotationApi)
+  const { checkExportDelivery } = await import('./fixtures/export-delivery.mjs')
+  await checkExportDelivery(check, fixture)
 } finally {
   closeDb()
   const relative = path.relative(os.tmpdir(), dataRoot)
