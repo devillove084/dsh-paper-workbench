@@ -202,11 +202,11 @@ export function inspectGitRepo(repoRoot, baseRefs = ['origin/dev']) {
 }
 
 function orca(args) {
-  return spawnSync(ORCA, args, { env: childEnvironment({}), encoding: 'utf8', timeout: 20000, shell: false, windowsHide: true })
+  return spawnSync(ORCA, args, { env: childEnvironment({}), encoding: 'utf8', timeout: 20000, maxBuffer: 16 * 1024 * 1024, shell: false, windowsHide: true })
 }
 
 function runtimeSnapshot() {
-  const res = orca(['worktree', 'ps', '--json'])
+  const res = orca(['worktree', 'ps', '--limit', '2000', '--json'])
   need(res.status === 0, 'Orca activity query failed; preserving workspaces')
   const parsed = JSON.parse(res.stdout)
   need(parsed.ok === true && Array.isArray(parsed.result?.worktrees) && parsed.result.truncated === false && Array.isArray(parsed.result.hostScope?.omittedHostIds) && !parsed.result.hostScope.omittedHostIds.length, 'Orca activity snapshot incomplete; preserving workspaces')

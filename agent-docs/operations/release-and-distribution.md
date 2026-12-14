@@ -98,7 +98,7 @@ node scripts/test-distribution.mjs
 定义：[ci.yml](../../.github/workflows/ci.yml)；[远端固定版本](https://github.com/qianxi-00/dsh-paper-workbench/blob/b5aee8b8886c460f734edfc25dbb450c17a17992/.github/workflows/ci.yml)。
 
 - 触发：四个核心分支的 push、以它们为目标的 pull request，以及 `workflow_dispatch`。只推临时 `agent/*` 分支不会自动触发这条 push CI。
-- 矩阵：Ubuntu / Windows / macOS × Node 20 / 22，共六个 job。Python 3.12，并在 runner 内安装 PyMuPDF。
+- 矩阵：Ubuntu / Windows / macOS × Node 20 / 22，共六个 job。面向 `dev` 的普通 PR 启用 fail-closed 范围快路径：`docs-only`（纯文档/协作记忆）与 `loop-only`（纯 Loop/CI 保留测试）仍保持全部 6 项必需检查名，跳过 Python/PyMuPDF 安装与非受影响测试；`push`、晋升 PR（`dev→test→prod→main`）、`workflow_dispatch` 与任意产品/CI 代码改动一律全量运行（Python 3.12 + PyMuPDF + [run-tests.mjs](../../scripts/run-tests.mjs) LPT 耗时降序并发执行）。
 - 每个 job 先配置临时 `DSH_PAPER_WORKBENCH_DATA`，然后检查 JS 语法、执行 `npm test`（含 posttest）、安装器回归、JSON 降级引擎回归、doctor 及 `npm pack --dry-run`。
 - `permissions: contents: read`；同 ref 的并发组中，PR 运行可取消旧运行。常规分支提交与 PR 不触发 Release。
 - exit 0 和六个 job 成功仍需结合 SKIP 阅读；真实 OCR、模型、真实 Vault、数据库与桌面原生 UI 不由这些夹具自动验收。

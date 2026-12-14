@@ -16,6 +16,8 @@ import {
   acquireMergeLock,
   acquireSession,
   claimIssue,
+  isNonPublishableCommit,
+  isPublishablePath,
   launchSpec,
   main as loopCli,
   planNextRelease,
@@ -409,21 +411,72 @@ test('rework circuit breaker triggers at 3 attempts, blocks active claim with ne
   }
 })
 
-test('planNextRelease classifies none, patch (2h + marketPr) and minor (24h + marketPr) triggers via API and CLI', async () => {
+test('planNextRelease filters non-publishable changes, batches patches (>=2), and classifies minor/patch via API and CLI', async () => {
   const dir = mkTemp('loop-v4-plan-')
   try {
     for (const bad of ['', '1.3', '01.3.0', 'v1.3.0', '1.3.0-canary.1', null]) {
       assert.throws(() => planNextRelease({ currentVersion: bad }), /Invalid SemVer/)
     }
 
+    assert.equal(isPublishablePath('lib/index.js'), true)
+    assert.equal(isPublishablePath('assets/app/app.js'), true)
+    assert.equal(isPublishablePath('scripts/install-agent.mjs'), true)
+    assert.equal(isPublishablePath('AGENTS.md'), false)
+    assert.equal(isPublishablePath('agent-docs/loop/README.md'), false)
+    assert.equal(isPublishablePath('scripts/loop/v4.mjs'), false)
+    assert.equal(isPublishablePath('.github/workflows/ci.yml'), false)
+    assert.equal(isNonPublishableCommit('chore(loop): switch model'), true)
+    assert.equal(isNonPublishableCommit('docs(loop): update ledger'), true)
+    assert.equal(isNonPublishableCommit('ci: speed up matrix'), true)
+    assert.equal(isNonPublishableCommit('fix(reader): restore scroll'), false)
+
     assert.deepEqual(
       planNextRelease({ currentVersion: '1.3.0', commits: [], patchesSinceMinor: 5, labels: ['release:minor'] }),
       { tier: 'none', nextVersion: '1.3.0', canaryHours: 0, marketPr: false, reasons: ['no unreleased commits'] },
     )
 
+    // Internal-only commits or non-publishable changedFiles never trigger an empty npm release
+    const internalOnly = planNextRelease({
+      currentVersion: '2.1.4',
+      commits: ['chore(loop): switch model', 'docs(loop): ledger sync', 'ci: tweak workflow'],
+    })
+    assert.equal(internalOnly.tier, 'none')
+    assert.match(internalOnly.reasons[0], /no publishable package changes/)
+
+    const internalFilesOnly = planNextRelease({
+      currentVersion: '2.1.4',
+      commits: ['fix: guard limit', 'fix: cleanup buffer'],
+      changedFiles: ['scripts/loop/v4.mjs', 'scripts/loop/cleanup.mjs', 'AGENTS.md', 'agent-docs/loop/README.md'],
+    })
+    assert.equal(internalFilesOnly.tier, 'none')
+    assert.match(internalFilesOnly.reasons[0], /no publishable package changes/)
+
+    // Single publishable fix waits for batch (>=2) unless release:patch overrides
+    const singlePatchWait = planNextRelease({
+      currentVersion: '2.1.4',
+      commits: ['fix(reader): guard focus'],
+      changedFiles: ['assets/app/app.js'],
+    })
+    assert.equal(singlePatchWait.tier, 'none')
+    assert.equal(singlePatchWait.pendingPublishableCommits, 1)
+    assert.equal(singlePatchWait.minPatchCommits, 2)
+    assert.match(singlePatchWait.reasons[0], /waiting for patch batch \(1\/2/)
+
+    const urgentPatch = planNextRelease({
+      currentVersion: '2.1.4',
+      commits: ['fix(dsh-0.3): hotfix auth'],
+      changedFiles: ['lib/index.js'],
+      labels: ['release:patch'],
+    })
+    assert.equal(urgentPatch.tier, 'patch')
+    assert.equal(urgentPatch.nextVersion, '2.1.5')
+    assert.equal(urgentPatch.canaryHours, 2)
+    assert.equal(urgentPatch.marketPr, true)
+
+    // 2+ publishable non-feat fixes trigger Patch (2h + marketPr)
     const patchPlan = planNextRelease({
       currentVersion: '1.3.0',
-      commits: ['fix: guard race', { subject: 'ci: parallelize suites' }, { title: 'docs: clarify loop' }],
+      commits: ['fix: guard race', { subject: 'fix: db migration' }, { title: 'docs(loop): clarify loop' }],
       patchesSinceMinor: 4,
     })
     assert.equal(patchPlan.tier, 'patch')
@@ -455,10 +508,12 @@ test('planNextRelease classifies none, patch (2h + marketPr) and minor (24h + ma
     assert.equal(byLabel.nextVersion, '1.4.0')
 
     const commitsFile = path.join(dir, 'commits.json')
+    const filesFile = path.join(dir, 'files.json')
     const labelsFile = path.join(dir, 'labels.json')
     fs.writeFileSync(commitsFile, JSON.stringify([{ subject: 'fix: small tweak' }]))
+    fs.writeFileSync(filesFile, JSON.stringify(['lib/index.js']))
     fs.writeFileSync(labelsFile, JSON.stringify(['release:minor']))
-    const cliPlan = await loopCli(['release-plan', '--current', '1.3.0', '--commits-json', commitsFile, '--patches-since-minor', '1', '--labels-json', labelsFile])
+    const cliPlan = await loopCli(['release-plan', '--current', '1.3.0', '--commits-json', commitsFile, '--files-json', filesFile, '--patches-since-minor', '1', '--labels-json', labelsFile])
     assert.equal(cliPlan.tier, 'minor')
     assert.equal(cliPlan.nextVersion, '1.4.0')
     assert.equal(cliPlan.canaryHours, 24)
@@ -598,7 +653,7 @@ test('native CLI counts untracked chats once, reclaims idle expiry, and fails cl
     const result = value => ({ status: 0, stdout: JSON.stringify({ ok: true, result: value }) })
     if (args.includes('worker-list')) return workerFailure ? { status: 1, stdout: '' } : result({ workers: [] })
     if (args[0] === 'agent') return result({ kind: 'chat', orcaSessionId: id, state: 'done' })
-    assert.deepEqual(args, ['worktree', 'ps', '--json'])
+    assert.deepEqual(args, ['worktree', 'ps', '--limit', '2000', '--json'])
     if (mode === 'failure') return { status: 1, stdout: '' }
     return result({ truncated: mode === 'truncated', hostScope: { omittedHostIds: mode === 'omitted' ? ['remote'] : [] }, worktrees: [
       { repoId: REPO_ID, agents: mode === 'unknown-id' ? [{ state: 'unknown' }] : [] },
@@ -645,4 +700,37 @@ test('guard rejects an expired missing identity record without replacing it', ()
     assert.throws(() => acquireSession(dir, { sessionId: 'owner', role: 'close-dev', roundId: 'other' }), /identity mismatch/)
     assert.equal(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'), raw)
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('guard handles >200 Orca worktrees via --limit 2000 and counts active sessions past row 200 (Issue #362)', async () => {
+  const dir = mkTemp('loop-v4-over200-')
+  let tailActive = 1, truncated = false
+  const realSpawn = childProcess.spawnSync
+  const patch = mock.method(childProcess, 'spawnSync', (cmd, args, options) => {
+    if (!String(cmd).toLowerCase().includes('orca')) return realSpawn(cmd, args, options)
+    const result = value => ({ status: 0, stdout: JSON.stringify({ ok: true, result: value }) })
+    if (args.includes('worker-list')) return result({ workers: [] })
+    assert.deepEqual(args, ['worktree', 'ps', '--limit', '2000', '--json'])
+    assert.equal(options?.maxBuffer >= 16 * 1024 * 1024, true, 'worktree ps must raise maxBuffer to avoid ENOBUFS')
+    const worktrees = Array.from({ length: 204 }, (_, i) => ({ repoId: REPO_ID, agents: [] }))
+    worktrees.push({
+      repoId: REPO_ID,
+      agents: Array.from({ length: tailActive }, (_, i) => ({ orcaSessionId: `tail-live-${i}`, state: 'working' })),
+    })
+    return result({ truncated, hostScope: { omittedHostIds: [] }, worktrees })
+  })
+  syncBuiltinESMExports()
+  try {
+    const ok = await loopCli(['guard', '--dir', dir, '--role', 'leader', '--round', 'r205', '--session', 'leader-205'])
+    assert.equal(ok.activeCount, 2, 'counts active session past row 200 plus new leader session')
+    // Duplicate mapping of an already-live tail session deduplicates cleanly
+    const dedup = await loopCli(['guard', '--dir', dir, '--role', 'close-dev', '--round', 'r205', '--session', 'tail-live-0'])
+    assert.equal(dedup.activeCount, 2)
+    // 5 more live sessions past row 200 + leader-205 = 6; a 7th distinct session must be rejected
+    tailActive = 5
+    await assert.rejects(loopCli(['guard', '--dir', dir, '--role', 'open-a', '--round', 'r205', '--session', 'seventh-session']), /Concurrency cap/)
+    // Still fails closed if truncated is true
+    tailActive = 1; truncated = true
+    await assert.rejects(loopCli(['guard', '--dir', dir, '--role', 'open-a', '--round', 'r205', '--session', 'blocked-trunc']), /incomplete/)
+  } finally { patch.mock.restore(); syncBuiltinESMExports(); fs.rmSync(dir, { recursive: true, force: true }) }
 })

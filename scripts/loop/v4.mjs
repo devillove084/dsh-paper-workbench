@@ -17,7 +17,10 @@ const PHASE_RANK = { canary: 1, probe: 2, stable: 3, close: 4 }
 const MERGE_LOCK_TTL_MS = 30 * 60000
 export const SESSION_TTL_MS = 60 * 60000
 const REWORK_CIRCUIT_BREAK_COUNT = 3
+const DEFAULT_MIN_PATCH_COMMITS = 2
 const FEAT_COMMIT_RE = /^feat(?:\([^)]+\))?!?:/im
+const NON_PUBLISHABLE_COMMIT_RE = /^(?:chore\((?:loop|ci|release|deps)\)|docs\(loop\)|ci(?:\([^)]+\))?|test(?:\([^)]+\))?):/i
+const PUBLISHABLE_PATH_RE = /^(?:lib\/|assets\/|skills\/|docs\/|cordis\.patch\.yml$|icon\.svg$|package\.json$|README\.md$|LICENSE$|scripts\/(?:doctor\.mjs|install-agent\.mjs|install\.ps1|install\.sh|layout\.mjs|audit-library\.mjs|batch-layout\.mjs|quality\/[^/]+\.mjs)$)/
 
 export function emptyState() {
   return {
@@ -557,7 +560,24 @@ function isFeatCommit(commit) {
   return false
 }
 
-export function planNextRelease({ currentVersion, commits = [], patchesSinceMinor = 0, labels = [] } = {}) {
+export function isPublishablePath(filePath) {
+  if (typeof filePath !== 'string') return false
+  const normalized = filePath.trim().replace(/\\/g, '/').replace(/^\.\//, '')
+  return Boolean(normalized) && PUBLISHABLE_PATH_RE.test(normalized)
+}
+
+export function isNonPublishableCommit(commit) {
+  if (typeof commit === 'string') return NON_PUBLISHABLE_COMMIT_RE.test(commit.trimStart())
+  if (!commit || typeof commit !== 'object') return false
+  for (const field of [commit.subject, commit.title, commit.message]) {
+    if (typeof field === 'string' && field.trim()) {
+      return NON_PUBLISHABLE_COMMIT_RE.test(field.trimStart())
+    }
+  }
+  return false
+}
+
+export function planNextRelease({ currentVersion, commits = [], changedFiles = null, patchesSinceMinor = 0, minPatchCommits = DEFAULT_MIN_PATCH_COMMITS, labels = [] } = {}) {
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(typeof currentVersion === 'string' ? currentVersion.trim() : '')
   need(match, `Invalid SemVer currentVersion: ${currentVersion}`)
   const major = Number(match[1])
@@ -567,9 +587,13 @@ export function planNextRelease({ currentVersion, commits = [], patchesSinceMino
 
   need(Array.isArray(commits), 'commits must be an array')
   need(Array.isArray(labels), 'labels must be an array')
+  need(changedFiles === null || changedFiles === undefined || (Array.isArray(changedFiles) && changedFiles.every(f => typeof f === 'string')), 'changedFiles must be an array of paths')
   if (typeof patchesSinceMinor === 'boolean') throw new Error('patchesSinceMinor must be a non-negative integer')
   const patchCount = Number(patchesSinceMinor ?? 0)
   need(Number.isSafeInteger(patchCount) && patchCount >= 0, 'patchesSinceMinor must be a non-negative integer')
+  if (typeof minPatchCommits === 'boolean') throw new Error('minPatchCommits must be a positive integer')
+  const minPatch = Number(minPatchCommits ?? DEFAULT_MIN_PATCH_COMMITS)
+  need(Number.isSafeInteger(minPatch) && minPatch >= 1, 'minPatchCommits must be a positive integer')
 
   if (commits.length === 0) {
     return {
@@ -581,14 +605,50 @@ export function planNextRelease({ currentVersion, commits = [], patchesSinceMino
     }
   }
 
-  const reasons = []
-  if (commits.some(isFeatCommit)) reasons.push('feat commit present')
-  if (patchCount >= 5) reasons.push(`patchesSinceMinor (${patchCount}) >= 5`)
   const normalizedLabels = new Set([
     ...extractLabelNames(labels),
     ...commits.flatMap(c => (c && typeof c === 'object' ? extractLabelNames(c.labels) : [])),
   ])
-  if (normalizedLabels.has('release:minor')) reasons.push('release:minor label present')
+  const forceMinor = normalizedLabels.has('release:minor')
+  const forcePatch = normalizedLabels.has('release:patch')
+
+  const hasChangedFiles = Array.isArray(changedFiles)
+  const publishableFiles = hasChangedFiles ? changedFiles.filter(isPublishablePath) : null
+  if (hasChangedFiles && publishableFiles.length === 0 && !forceMinor && !forcePatch) {
+    return {
+      tier: 'none',
+      nextVersion: normalizedCurrent,
+      canaryHours: 0,
+      marketPr: false,
+      reasons: ['no publishable package changes'],
+    }
+  }
+
+  let publishableCommits = commits.filter(c => {
+    if (c && typeof c === 'object' && Array.isArray(c.files)) {
+      return c.files.some(isPublishablePath)
+    }
+    return !isNonPublishableCommit(c)
+  })
+  // If changedFiles proves publishable payload changed even though commit subjects used internal prefixes, preserve count >= 1.
+  if (publishableCommits.length === 0 && hasChangedFiles && publishableFiles.length > 0) {
+    publishableCommits = commits
+  }
+
+  if (publishableCommits.length === 0 && !forceMinor && !forcePatch) {
+    return {
+      tier: 'none',
+      nextVersion: normalizedCurrent,
+      canaryHours: 0,
+      marketPr: false,
+      reasons: ['no publishable package changes'],
+    }
+  }
+
+  const reasons = []
+  if (publishableCommits.some(isFeatCommit)) reasons.push('feat commit present')
+  if (patchCount >= 5) reasons.push(`patchesSinceMinor (${patchCount}) >= 5`)
+  if (forceMinor) reasons.push('release:minor label present')
 
   if (reasons.length > 0) {
     return {
@@ -600,12 +660,26 @@ export function planNextRelease({ currentVersion, commits = [], patchesSinceMino
     }
   }
 
+  if (!forcePatch && publishableCommits.length < minPatch) {
+    return {
+      tier: 'none',
+      nextVersion: normalizedCurrent,
+      canaryHours: 0,
+      marketPr: false,
+      pendingPublishableCommits: publishableCommits.length,
+      minPatchCommits: minPatch,
+      reasons: [`waiting for patch batch (${publishableCommits.length}/${minPatch} publishable commits; add release:patch label to ship immediately)`],
+    }
+  }
+
   return {
     tier: 'patch',
     nextVersion: `${major}.${minor}.${patch + 1}`,
     canaryHours: 2,
     marketPr: true,
-    reasons: [`${commits.length} non-feat commit(s); patchesSinceMinor=${patchCount}`],
+    reasons: [
+      `${publishableCommits.length} publishable non-feat commit(s); patchesSinceMinor=${patchCount}${forcePatch ? '; release:patch label present' : ''}`,
+    ],
   }
 }
 
@@ -649,7 +723,7 @@ function countLiveOrcaWorkers() {
 }
 
 function liveNativeSessions() {
-  const res = spawnSync(ORCA, ['worktree', 'ps', '--json'], { env: childEnvironment({}), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: 10000, shell: false, windowsHide: true })
+  const res = spawnSync(ORCA, ['worktree', 'ps', '--limit', '2000', '--json'], { env: childEnvironment({}), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 10000, shell: false, windowsHide: true })
   need(res.status === 0, 'Orca session activity unknown; guard deferred')
   const parsed = JSON.parse(res.stdout)
   need(parsed.ok === true && Array.isArray(parsed.result?.worktrees) && parsed.result.truncated === false
@@ -696,8 +770,8 @@ Commands:
                                        Acquire/release serial dev-merge lock with priorityMerge protection (30m TTL)
   rework --issue N [--round R] [--reason TEXT] [--reset]
                                        Track per-issue rework attempts & circuit-break at >=3 (needs-human)
-  release-plan --current X.Y.Z [--commits-json FILE] [--patches-since-minor N] [--labels-json FILE]
-                                       Plan none/patch (2h canary)/minor (24h canary + market PR) release tier
+  release-plan --current X.Y.Z [--commits-json FILE] [--files-json FILE] [--patches-since-minor N] [--min-patch-commits N] [--labels-json FILE]
+                                       Plan none/patch (2h canary + market PR, batched >=2 publishable commits)/minor (24h canary + market PR) release tier
   checkpoint --key K --role ROLE --stage S --summary TEXT --next TEXT [--issue N] [--branch B] [--sha SHA] [--worktree W] [--turns N] [--reason R]
   dedupe --fingerprint FP --title T [--issue N] [--round R]
   env-check                            Verify 14-var magpie Library presence (names/booleans only)
@@ -781,11 +855,21 @@ export async function main(argv) {
       need(Array.isArray(rawLabels), '--labels-json must contain a JSON array')
       labels = rawLabels
     }
+    let changedFiles = null
+    if (flags['files-json'] !== undefined) {
+      need(typeof flags['files-json'] === 'string' && flags['files-json'].trim(), '--files-json requires a file path')
+      const rawFiles = JSON.parse(fs.readFileSync(path.resolve(flags['files-json']), 'utf8'))
+      need(Array.isArray(rawFiles), '--files-json must contain a JSON array')
+      changedFiles = rawFiles
+    }
     need(flags['patches-since-minor'] === undefined || typeof flags['patches-since-minor'] !== 'boolean', '--patches-since-minor requires a number')
+    need(flags['min-patch-commits'] === undefined || typeof flags['min-patch-commits'] !== 'boolean', '--min-patch-commits requires a number')
     return planNextRelease({
       currentVersion: flags.current,
       commits,
+      changedFiles,
       patchesSinceMinor: flags['patches-since-minor'] ?? 0,
+      minPatchCommits: flags['min-patch-commits'] ?? DEFAULT_MIN_PATCH_COMMITS,
       labels,
     })
   }

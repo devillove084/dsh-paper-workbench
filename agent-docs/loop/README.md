@@ -13,7 +13,7 @@
   | Open B | `open-b` | `27c9d588-01f7-4e4f-849a-60d176babe0f` | 只读需求/体验视角：用户流程、规格缺口、文档漂移、市场与安装体验 |
   | Close Dev | `close` | `cffc9f8c-1bf2-49b7-944a-3e95f91a6a47` | 在独立 worktree（`agent/...`）修根因、写可复现回归、提交 `Refs #N` PR（不改版本号/`CHANGELOG.md`）并追加 Close 教训 |
   | Close QA | `close-qa` | `a322e28f-d6c6-4f60-b2ed-ca4d9dc70b2a` | 在独立 worktree 独立验收 exact SHA/tree、6 矩阵 CI（同步 `dev` 新 SHA 须重验）与核心流程，给出明确 `PASS`/`FAIL`/`BLOCKED` |
-  | Close Release | `close-release` | `9e1d7b00-520f-4b43-81c3-10fcbdd271ba` | `dev→test→prod→main` 晋升、发布列车更新版本/CHANGELOG、调用受信 `release.yml`（分级 canary→stable）、Minor/Major 自动向市场提 PR |
+  | Close Release | `close-release` | `9e1d7b00-520f-4b43-81c3-10fcbdd271ba` | `dev→test→prod→main` 晋升、发布列车更新版本/CHANGELOG、调用受信 `release.yml`（分级 canary→stable）、Patch/Minor/Major 正式版自动向市场提 PR |
 - **统一模型与思考深度**：全部 6 Bot、Automation 及子 worker 统一锁定 `codex` + `xingchiapi/gpt-6.3-astra` + **`ultra`**。
 - **并发硬顶（保护上游 10 并发上限）**：Loop 总并发会话硬限 **≤ 6**（留 4 槽给人工日常对话与重试）；**所有角色严禁嵌套拉起 subagent**。
 - **每小时错峰双入口（`Asia/Shanghai`）**：
@@ -35,7 +35,7 @@ node scripts/loop/v4.mjs claim --issue N --round R [--branch B] [--worktree W]
 node scripts/loop/v4.mjs unclaim --issue N [--status DONE|RELEASED|BLOCKED] [--reason TEXT]
 node scripts/loop/v4.mjs merge-lock --pr N --round R [--drift-count K] [--release] [--failed]
 node scripts/loop/v4.mjs rework --issue N [--round R] [--reason TEXT] [--reset]
-node scripts/loop/v4.mjs release-plan --current X.Y.Z [--commits-json FILE] [--patches-since-minor N] [--labels-json FILE]
+node scripts/loop/v4.mjs release-plan --current X.Y.Z [--commits-json FILE] [--files-json FILE] [--patches-since-minor N] [--min-patch-commits N] [--labels-json FILE]
 node scripts/loop/v4.mjs checkpoint --key K --role ROLE --stage S --summary TEXT --next TEXT [--issue N] [--branch B] [--sha SHA] [--worktree W] [--turns N]
 node scripts/loop/v4.mjs dedupe --fingerprint FP --title T [--issue N] [--round R]
 node scripts/loop/v4.mjs env-check
@@ -80,6 +80,6 @@ apply 在每次移除前重新核验。只对已登记工作区调用无 force �
 ## 5. 分级发布列车与插件市场接缝
 
 - 发布核心门禁继续由受保护的 [release.yml](../../.github/workflows/release.yml) 与 [release-candidate-cli.mjs](../../scripts/release-candidate-cli.mjs) 守护（`release-qa` / `release` 双环境签名 + 6 矩阵 CI + canary 探针 + 不可变 tag/integrity）。
-- 发布级别由 `node scripts/loop/v4.mjs release-plan` 统一判定，且**版本号与 `CHANGELOG.md` 仅在发布列车调度时更新**：
-  - **Patch（`1.3.x`）**：无 `feat:`、自上次 Minor 累计 `< 5` 个 Patch 且无 `release:minor` 标签 → **2 小时** canary（探针最大间隔 **`75m`**），`verify-close` 通过后同样自动执行 `market.mjs --version X.Y.Z --apply` 提插件市场更新 PR；
-  - **Minor（`1.4.0`）**：满足任一条件（提交含 `feat:`、累计 `>= 5` 个 Patch、或含 `release:minor` 标签）→ **24 小时** canary（探针最大间隔 **`135m`**），`stable` + `main` + `verify-close` 同步核验通过后由 `close-release` 执行 `market.mjs --version X.Y.Z --apply` 自动向 **Awesome DSH Plugin** 提更新 PR（缺跨仓权限退化为 compare URL）并跑 `distribution:check` 与 Bruce ≥ 5 stars 探测。
+- 发布级别由 `node scripts/loop/v4.mjs release-plan`（须传入 `origin/prod..origin/dev` 变更文件清单 `--files-json`）统一判定，且**版本号与 `CHANGELOG.md` 仅在发布列车调度时更新**；纯内部文档/CI/Loop 改动不触发空版本发布：
+  - **Patch（`2.1.x`）**：存在可发布包改动且累计 **≥ 2 条**可发布提交（或含 `release:patch` 紧急热修标签），无 `feat:`、自上次 Minor 累计 `< 5` 个 Patch 且无 `release:minor` 标签 → **2 小时** canary（探针最大间隔 **`75m`**），`verify-close` 通过后同样自动执行 `market.mjs --version X.Y.Z --apply` 提插件市场更新 PR；
+  - **Minor（`2.2.0`）**：存在可发布包改动且满足任一条件（提交含 `feat:`、累计 `>= 5` 个 Patch、或含 `release:minor` 标签）→ **24 小时** canary（探针最大间隔 **`135m`**），`stable` + `main` + `verify-close` 同步核验通过后由 `close-release` 执行 `market.mjs --version X.Y.Z --apply` 自动向 **Awesome DSH Plugin** 提更新 PR（缺跨仓权限退化为 compare URL）并跑 `distribution:check` 与 Bruce ≥ 5 stars 探测。
