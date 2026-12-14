@@ -1156,10 +1156,10 @@ for (const remote of ['older', 'missing', 'failure', 'empty-local']) {
   })
 }
 await check('newer remote layout, tree and dark override old dedicated caches and stay normalized', async () => {
-  const layout = { side: 300, outline: 240, chat: 500, sideOpen: true, outlineOpen: false, chatOpen: false }
+  const layout = { side: 300, outline: 240, chat: 500, comments: 320, sideOpen: true, outlineOpen: false, chatOpen: false, commentsOpen: false }
   const seed = [
     [preferenceKeys.SESSION, JSON.stringify({ paperId: 'paper-a', at: '2000-01-01T00:00:00.000Z' })],
-    [preferenceKeys.LAYOUT, JSON.stringify({ ...layout, side: 220, outlineOpen: true })],
+    [preferenceKeys.LAYOUT, JSON.stringify({ ...layout, side: 220, outlineOpen: true, commentsOpen: true })],
     [preferenceKeys.TREE, JSON.stringify(['old-topic'])], [preferenceKeys.DARK, '0'],
   ]
   await annotationApi['ui.set']({ state: { paperId: 'paper-b', layout, expanded: ['new-topic'], dark: 2 } })
@@ -1632,8 +1632,16 @@ try {
       const reconnected = f.streams.at(-1)
       fallback.frame({ kind: 'message', role: 'assistant', text: 'STALE_RECONNECT' }); fallback.end(); await f.settle()
       assert.equal(f.api.state.session.streaming, true)
-      f.window.prompt = () => '  Renamed   control  '
-      await f.click('改名')
+      await f.menu()
+      const renamePending = f.button('改名').emit('click')
+      await f.settle()
+      const titleInput = f.document.querySelector('[data-input-modal] [data-field="title"]')
+      assert.ok(titleInput, 'rename should open built-in input modal')
+      titleInput.value = '  Renamed   control  '
+      await titleInput.emit('input')
+      await f.document.querySelector('[data-input-modal] [data-modal-confirm]').emit('click')
+      await renamePending
+      await f.settle()
       assert.equal(f.document.querySelector('.conv-name-text').textContent, 'Renamed control')
       assert.equal((await annotationApi['conv.list']()).items[0].title, 'Renamed control')
       await f.click('＋ 新建')
@@ -1865,7 +1873,7 @@ try {
           const pending = annotationApi[method](args); pendingSaves.push(pending); return response(await pending)
         }
       })
-      f.window.prompt = () => { prompts++; return 'New selection note' }
+      // No window.prompt stub: addHighlight opens built-in input modal after geometry passes.
       await f.open()
       assert.deepEqual(f.api.state.current.notes.highlights, [existing], 'open must load the existing real notes')
       await f.document.querySelector('[data-tab="page"]').emit('click'); await f.settle()
@@ -1893,7 +1901,17 @@ try {
       if (scenario.startsWith('collapsed') || !cross) f.window.getSelection = () => null
       if (scenario === 'changed-selection') f.window.getSelection = () => ({ ...selection, getRangeAt: () => ({ ...range, endContainer: spans[0], getClientRects: () => [first] }) })
       await f.document.emit('selectionchange')
-      await button.emit('click'); await Promise.all(pendingSaves); await f.settle()
+      const highlightPending = button.emit('click')
+      await f.settle()
+      const noteModal = f.document.querySelector('[data-input-modal]')
+      if (noteModal) {
+        prompts++
+        const noteInput = noteModal.querySelector('[data-field="note"]')
+        noteInput.value = 'New selection note'
+        await noteInput.emit('input')
+        await noteModal.querySelector('[data-modal-confirm]').emit('click')
+      }
+      await highlightPending; await Promise.all(pendingSaves); await f.settle()
       f.window.getSelection = () => null
       await f.document.emit('selectionchange'); await f.settle()
       const saved = await annotationApi['notes.get']({ id: paper.id })
