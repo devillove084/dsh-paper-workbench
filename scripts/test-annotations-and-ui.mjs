@@ -431,6 +431,10 @@ async function main() {
     let onlineCalls = 0
     let zhTest = null
     const openedUrls = []
+    const historyPapers = ['Neighbor', 'Alpha', 'Beta'].map(title => ({
+      title: title + ' article', doi: '10.1234/' + title, source: 'openalex',
+      url: 'https://publisher.example/' + (title === 'Neighbor' ? 'other' : 'article') + '?paper=' + title + '&signature=fixture#page=3',
+    }))
     const rpcUrls = []
     const uiFetch = async (url, init = {}) => {
       const target = String(url).startsWith('http') ? url : baseUrl + url
@@ -455,6 +459,7 @@ async function main() {
       if (String(url).includes('/api/search.online')) {
         onlineCalls++
         const args = JSON.parse(init.body || '{}')
+        if (args.query === 'history articles') return { ok: true, json: async () => ({ ok: true, value: { items: historyPapers } }) }
         const offset = args.cursor ? 100 : 0
         return { ok: true, json: async () => ({ ok: true, value: {
           items: Array.from({ length: 100 }, (_, i) => ({ title: 'Search Paper ' + (offset + i + 1), arxivId: '2611.' + String(offset + i + 1).padStart(5, '0'), url: 'https://arxiv.org/abs/2611.' + String(offset + i + 1).padStart(5, '0'), source: 'arxiv' })),
@@ -669,6 +674,28 @@ async function main() {
       await settle()
       assert.match(document.querySelector('.browse-history').textContent, /Search Paper 91/)
       assert.ok(document.querySelector('.library-state-legend'), '文库应说明阅读圆点含义')
+    })
+
+    await check('UI：同路径不同 DOI 的原文分别打开，浏览历史按题名均可找回', async () => {
+      const toggleHistory = () => document.getElementById('browse-history-toggle').emit('click')
+      await toggleHistory()
+      const input = document.querySelector('.online-bar input')
+      input.value = 'history articles'
+      await input.emit('input')
+      await document.querySelectorAll('button').find(button => button.textContent === '检索').emit('click')
+      const buttons = document.querySelectorAll('.online-results button').filter(button => button.textContent === '打开原文页')
+      assert.equal(buttons.length, 3)
+      for (const button of buttons) await button.emit('click')
+      assert.deepEqual(openedUrls.slice(-3), historyPapers.map(item => item.url))
+      await toggleHistory()
+      const titles = () => document.querySelectorAll('.history-title').map(button => button.textContent)
+      assert.deepEqual(titles().slice(0, 3), historyPapers.map(item => item.title).reverse())
+      for (const { title } of historyPapers) {
+        const filter = document.querySelector('.browse-history input')
+        filter.value = title.toUpperCase()
+        await filter.emit('input')
+        assert.deepEqual(titles(), [title])
+      }
     })
 
     await check('UI：目录批译常驻、合成正文无小操作、目录条目逐行且支持手动分类', async () => {
