@@ -2569,3 +2569,12 @@
 - 两个专属 Bot 在新会话中并行巡检，正式派发前在线守卫均为 6/6。整点 Close219 自动启动后检测到 7/6，两个 Open 会话结束并释放后回到 5/6。上次日更 [#351](https://github.com/qianxi-00/dsh-paper-workbench/pull/351) 于 2026-12-13T17:48:15Z 合入，2026-12-14T17:48:15Z 满 24 小时。
 
 <!-- loop-v4-open:open-20261214T163345Z result:NEW_FINDING issue:378 -->
+
+## Open219 · 2026-12-14T17:33:21Z · P2 · [#380](https://github.com/qianxi-00/dsh-paper-workbench/issues/380)
+
+- 两路独立复现同一问题，合并建单。固定 `dev@1a71fe5ceec762cab1f83e4ba3c2f9d51920cc80`，tree `ffe5c351550e2152b902c1f7875dd23d822c9e57`，CI 49333802534 六项通过。两路使用专属新会话，在线守卫达 6/6 时暂缓 B 路，容量释放后并行执行，回报后各自槽位均已释放。
+- OPEN · `single-paper-json-backup-omits-page-highlights`，同一问题的另一指纹为 `db-single-paper-snapshot-omits-page-highlights`。笔记页把原文页高亮和对照页富标注合计，单篇 JSON 只导出数据库标注，遗漏 `notes.json` 中高亮的摘录、备注与位置。保留同库原论文和 ID，逐条删除再导入原包，重开后仅页高亮、仅富标注、各一条三组从 1、1、2 条变为 0、1、1 条。Markdown 仍有摘录和备注，邻篇完整。
+- Windows / Node v24.22.3，原应用 DOM/VM 与真实 API，合成数据，SQLite 和 JSON 均复现。A 运行 `node probe.mjs run` 得 88 通过、20 失败。B 的 `node check219.mjs` 两轮各 126 通过、24 失败。均为 0 跳过、0 夹具错误，失败集中在同一遗漏。工单附最小 API 复现，每种引擎各 1 通过、2 失败。真实 DSH、PDF 渲染及外置数据库待验。
+- 核对两支账本、LESSONS、133 条 Issue 评论和 226 个 PR（6 个开放）。建单前 153 个 Issue，其中已关闭且带 `fixed-in-dev` 的有 81 个，`needs-human` 为 0。#78 的跨库迁移、#87 的切篇回包、#122 与 #121 的重复记录、#289 的批量清空、#291 的学术模板和 #337 的段落语言均已排除。两个指纹首次登记，GitHub 回读只命中 #380。
+
+<!-- loop-v4-open:open-20261214T173321Z result:NEW_FINDING issue:380 -->
