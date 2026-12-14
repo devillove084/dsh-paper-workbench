@@ -100,6 +100,7 @@ const state = {
   card: null,
   settings: null,
   fullConfig: null,
+  configSaveSeq: 0, // 设置保存和快捷订阅共用，已确认的写入使旧读取失效
   settingsDraft: null,
   aiDraft: null,
   showSettings: false,
@@ -1409,10 +1410,11 @@ async function loadAi(force = false) {
     state.aiModels = { ready: false, reason: 'AI 接口不可用：' + error.message, providers: [], models: [], follow: null, translateModel: null, chatModel: null }
   }
   try {
+    const saveSeq = state.configSaveSeq
     const value = await rpc('ai.settings.get')
     const config = value.config || {}
     state.aiConfig = config.ai || config // 兼容 {ai:{…}} 与直接返回 AI 配置两种宿主实现
-    if (config && (config.obsidian || config.topics || config.database)) state.fullConfig = config
+    if (saveSeq === state.configSaveSeq && (config.obsidian || config.topics || config.database)) state.fullConfig = config
     if (config && config.prompts && typeof config.prompts === 'object') {
       state.promptsData.config = config.prompts
     }
@@ -8332,13 +8334,15 @@ function openSettings() {
       ...(state.aiConfig && state.aiConfig.target ? { target: state.aiConfig.target } : {}),
       ...(state.aiConfig && state.aiConfig.batchMode ? { batchMode: state.aiConfig.batchMode } : {}),
     }
+    const saveSeq = state.configSaveSeq
     Promise.all([
       rpc('settings.get'),
       rpc('search.topics').catch(() => ({ domains: FALLBACK_ARXIV_DOMAINS, topics: FALLBACK_TOPIC_PRESETS })),
     ])
       .then(([value, topicData]) => {
-        state.settings = value
-        const cfg = (value && value.config) || {}
+        if (!state.showSettings) return
+        const cfg = (saveSeq === state.configSaveSeq ? value?.config : state.fullConfig) || {}
+        state.settings = { ...value, config: cfg }
         state.fullConfig = cfg
         if (cfg.prompts && !state.promptsDirty && !state.promptsData.loaded) {
           state.promptsData.config = cfg.prompts
@@ -9386,6 +9390,7 @@ function renderSettings() {
             }
             try {
               const saved = await rpc('settings.set', { patch })
+              state.configSaveSeq += 1
               if (saved && saved.config) state.fullConfig = saved.config
             } catch (error) {
               toast('设置保存失败：' + error.message)
@@ -9571,34 +9576,26 @@ function renderBrowseHistory() {
 }
 
 async function quickSubscribeArxivTarget(label, domainId, categoryCode) {
+  const before = state.fullConfig
   try {
-    const settingsRes = await rpc('settings.get')
-    const cfg = (settingsRes && settingsRes.config) || {}
-    const items = Array.isArray(cfg.topics && cfg.topics.items) ? cfg.topics.items.map((it) => ({ ...it })) : buildDefaultTopicItems(cfg.topics && cfg.topics.subscribed)
-    const cats = categoryCode ? [categoryCode] : (FALLBACK_ARXIV_DOMAINS.find((d) => d.id === domainId)?.categories || []).map((c) => c.code)
-    const existed = items.find((it) => Array.isArray(it.categories) && it.categories.length === cats.length && it.categories.every((c) => cats.includes(c)))
-    if (existed) {
-      existed.enabled = true
-    } else {
-      items.unshift({
-        id: 'sub-' + (categoryCode || domainId).replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase(),
-        label,
-        domain: domainId || 'custom',
-        categories: cats,
-        keywords: [],
-        enabled: true,
-      })
-    }
     const saved = await rpc('settings.set', {
-      patch: {
-        topics: {
-          items,
-          custom: (cfg.topics && cfg.topics.custom) || [],
-          feedSource: (cfg.topics && cfg.topics.feedSource) || 'arxiv',
-        },
-      },
+      patch: { topics: { quickSubscribe: { domainId, category: categoryCode } } },
     })
-    if (saved && saved.config) state.fullConfig = saved.config
+    if (!saved?.quickSubscribed) throw new Error('当前宿主未确认快捷订阅，请重启后重试')
+    // 提交顺序和响应顺序可能相反。交叠时从配置队列重新读取，避免旧响应覆盖新方向。
+    const seq = ++state.configSaveSeq
+    if (before === state.fullConfig) state.fullConfig = saved.config
+    else {
+      try {
+        const latest = await rpc('settings.get')
+        if (seq !== state.configSaveSeq) return
+        state.fullConfig = latest.config
+      } catch (error) {
+        if (seq !== state.configSaveSeq) return
+        toast('订阅已保存，刷新设置失败：' + error.message)
+        return
+      }
+    }
     toast('已加入我的订阅方向：' + label)
     render()
   } catch (error) {
