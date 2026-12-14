@@ -14,7 +14,7 @@
   | Close Dev | `close` | `cffc9f8c-1bf2-49b7-944a-3e95f91a6a47` | 在独立 worktree（`agent/...`）修根因、写可复现回归、提交 `Refs #N` PR（不改版本号/`CHANGELOG.md`）并追加 Close 教训 |
   | Close QA | `close-qa` | `a322e28f-d6c6-4f60-b2ed-ca4d9dc70b2a` | 在独立 worktree 独立验收 exact SHA/tree、6 矩阵 CI（同步 `dev` 新 SHA 须重验）与核心流程，给出明确 `PASS`/`FAIL`/`BLOCKED` |
   | Close Release | `close-release` | `9e1d7b00-520f-4b43-81c3-10fcbdd271ba` | `dev→test→prod→main` 晋升、发布列车更新版本/CHANGELOG、调用受信 `release.yml`（分级 canary→stable）、Minor/Major 自动向市场提 PR |
-- **统一模型与思考深度**：全部 6 Bot、Automation 及子 worker 统一锁定 `codex` + `xingchiapi/gpt-6.1-sol` + **`xhigh`**。
+- **统一模型与思考深度**：全部 6 Bot、Automation 及子 worker 统一锁定 `codex` + `xingchiapi/gpt-6.3-astra` + **`ultra`**。
 - **并发硬顶（保护上游 10 并发上限）**：Loop 总并发会话硬限 **≤ 6**（留 4 槽给人工日常对话与重试）；**所有角色严禁嵌套拉起 subagent**。
 - **每小时错峰双入口（`Asia/Shanghai`）**：
   - `loop-close`（`829dcef9-488b-4e54-95d4-63b7e03112a7`）：`0 * * * *`（每小时 `:00`）
@@ -23,8 +23,8 @@
 
 ## 2. 100 轮对话上限双保险
 
-1. **代理层积极折叠**：`billion-context` 已为 `xingchiapi/gpt-6.1-sol` 显式配置 `200000` 折叠窗口与 3 个备用摘要模型（`workbuddy-ai` / `opencode-go` / `auto` 的 `deepseek-v4.1-flash`），优先在单会话内折叠早期轮次。
-2. **引擎层 Checkpoint 换会话接力**：任何角色单次会话超过 **70 轮** 或遇到上游 `400` 100 轮限制时，立刻执行 `node scripts/loop/v4.mjs checkpoint ...` 把当前 `branch`/`sha`/`stage`/`summary`/`nextStep` 写入 sidecar 与 `<worktree>/.loop-checkpoint.json`，结束当前会话并由 Leader 新开 `xhigh` 会话无缝续跑。
+1. **代理层积极折叠**：`billion-context` 已为 `xingchiapi/gpt-6.3-astra` 显式配置 `200000` 折叠窗口与 3 个备用摘要模型（`workbuddy-ai` / `opencode-go` / `auto` 的 `deepseek-v4.1-flash`），优先在单会话内折叠早期轮次。
+2. **引擎层 Checkpoint 换会话接力**：任何角色单次会话超过 **70 轮** 或遇到上游 `400` 100 轮限制时，立刻执行 `node scripts/loop/v4.mjs checkpoint ...` 把当前 `branch`/`sha`/`stage`/`summary`/`nextStep` 写入 sidecar 与 `<worktree>/.loop-checkpoint.json`，结束当前会话并由 Leader 新开 `ultra` 会话无缝续跑。
 
 ## 3. 轻量 CLI 入口
 
