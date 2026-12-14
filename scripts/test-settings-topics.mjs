@@ -156,6 +156,10 @@ if (process.env.PB_TOPICS_ISOLATED !== '1') {
       const { fixture } = await import('data:text/javascript;base64,' + Buffer.from(fixtureSource).toString('base64'))
       const requests = []
       const search = syntheticSearch()
+      let pauseRead
+      function pauseNextSettingsRead() {
+        return new Promise(resolve => { pauseRead = resolve })
+      }
       const f = await fixture('?embed=1&native=1', async (url, init) => {
         const method = url.split('/api/')[1]
         if (method === 'doctor.run') return { ok: true, json: async () => ({ ok: true, value: { checks: [], status: 'ok' } }) }
@@ -176,9 +180,15 @@ if (process.env.PB_TOPICS_ISOLATED !== '1') {
             return () => resolve(response)
           }))
         }
+        if (pauseRead && method === 'settings.get') {
+          const paused = pauseRead
+          pauseRead = null
+          const response = await dispatch()
+          return new Promise((resolve, reject) => paused(error => error ? reject(error) : resolve(response)))
+        }
         return dispatch()
       })
-      return { f, requests }
+      return { f, requests, pauseNextSettingsRead }
     }
     async function uiRegression() {
       const { f, requests } = await settingsPage()
@@ -223,7 +233,7 @@ if (process.env.PB_TOPICS_ISOLATED !== '1') {
     async function quickPage(items = [math]) {
       await save({ items, custom: ['global term'], feedSource: 'openalex' })
       const pending = []
-      const { f } = await settingsPage(pending)
+      const { f, pauseNextSettingsRead } = await settingsPage(pending)
       await f.button('在线检索').emit('click')
       await f.button('计算机科学').emit('click')
       async function add(code) {
@@ -237,7 +247,7 @@ if (process.env.PB_TOPICS_ISOLATED !== '1') {
         await f.settle()
         return f.toast.textContent
       }
-      return { f, pending, add, commit }
+      return { f, pending, add, commit, pauseNextSettingsRead }
     }
     for (const order of [[0, 1], [1, 0]]) {
       await t.test(`quick subscribe retains both directions in commit order ${order}`, async () => {
@@ -283,6 +293,65 @@ if (process.env.PB_TOPICS_ISOLATED !== '1') {
       await f.settle()
       assert.match(f.toast.textContent, /已加入.*cs\.AI/)
       assert.deepEqual(f.api.state.fullConfig.topics, freshRead().topics)
+    })
+    for (const timing of ['before', 'after', 'failed after']) {
+      await t.test(`quick refresh ${timing} settings save respects explicit deletion`, async () => {
+        const { f, pending, add, commit, pauseNextSettingsRead } = await quickPage()
+        await add('cs.AI')
+        await add('cs.CL')
+        const replyAI = await pending[0]()
+        assert.match(await commit(1), /已加入.*cs\.CL/)
+        const paused = pauseNextSettingsRead()
+        replyAI()
+        const release = await paused
+        if (timing === 'before') {
+          release()
+          await f.settle()
+          assert.match(f.toast.textContent, /已加入.*cs\.AI/)
+        }
+        await f.button('⚙ 订阅与代理设置').emit('click')
+        await f.settle()
+        const ai = f.document.querySelectorAll('.topic-manage-row').find(row => row.getAttribute('data-topic-id') === 'sub-cs-ai')
+        await ai.querySelectorAll('button').find(button => button.textContent === '删除').emit('click')
+        const saving = f.document.getElementById('settings-save').emit('click')
+        await commit(2)
+        await saving
+        assert.equal(f.toast.textContent, '设置已保存')
+        await f.button('★ 我的订阅').emit('click')
+        const feed = f.api.state.latestFeed
+        const deadline = Date.now() + 10000
+        while (feed.loading && Date.now() < deadline) await f.settle()
+        assert.equal(feed.loading, false)
+        assert.equal(feed.error, '')
+        if (timing !== 'before') {
+          release(timing === 'failed after' ? new Error('STALE_REFRESH_FAILED') : null)
+          await f.settle()
+        }
+        const { topics } = freshRead()
+        assert.deepEqual(topics.subscribed, ['sub-cs-cl', math.id])
+        assert.deepEqual(f.api.state.fullConfig.topics, topics)
+        assert.deepEqual(feed.topics.map(topic => topic.id), [...topics.subscribed, 'custom:global term'])
+        assert.deepEqual(f.document.querySelectorAll('.topic-pill').map(button => button.textContent), ['全部订阅', ...topics.items.map(item => item.label)])
+        assert.equal(f.toast.textContent, '设置已保存')
+        f.dispose()
+      })
+    }
+    await t.test('a host ignoring quickSubscribe cannot report a successful addition', async () => {
+      const { f, add, commit } = await quickPage()
+      const fetch = f.context.fetch
+      f.context.fetch = (url, init) => {
+        if (url.endsWith('/api/settings.set')) {
+          const args = JSON.parse(init.body)
+          delete args.patch.topics.quickSubscribe
+          return fetch(url, { ...init, body: JSON.stringify(args) })
+        }
+        return fetch(url, init)
+      }
+      await add('cs.AI')
+      assert.match(await commit(0), /添加订阅失败.*未确认快捷订阅/)
+      assert.deepEqual(f.api.state.fullConfig.topics.items, [math])
+      assert.deepEqual(freshRead().topics.items, [math])
+      f.dispose()
     })
     await t.test('duplicate additions preserve the latest keywords, source and an occupied ID', async () => {
       const original = { ...math, id: 'sub-cs-ai' }
