@@ -693,4 +693,29 @@ await check('an unconfirmed crop prompt is not retried after the host may have a
     assert.ok(f.references.every(record => record.cancels === 0))
   })
 })
+
+await check('DSH 0.3.0+ embedded conversation.content receives onWorkspaceSelected and rejects safely with toast', async () => {
+  await withFixture({}, async f => {
+    const provider = f.nodes(node => node.type === f.SessionProvider)[0]
+    assert.ok(provider, 'SessionProvider should mount')
+    const nativeSlotNode = f.nodes(node => node.type === 'native-slot', provider)[0]
+    assert.ok(nativeSlotNode, 'native slot should render inside SessionProvider')
+    const NativeConversation = f.host.core.entriesOfSlot('paper-workbench.native')[0]?.component
+    assert.equal(typeof NativeConversation, 'function')
+    let factoryCall = null
+    NativeConversation({
+      ...nativeSlotNode.props,
+      useSession: fn => fn({ blank: true, openState: 'open', promptAttempted: false, running: false }),
+      useConversation: fn => fn({ activeTargets: new Set() }),
+      useSessions: fn => fn({ byId: { [nativeSlotNode.props.sessionId]: { blank: true } } }),
+      renderFactorySlot(name, factoryProps) { factoryCall = { name, factoryProps }; return null },
+    })
+    assert.equal(factoryCall?.name, 'conversation.content')
+    assert.equal(factoryCall?.factoryProps?.variant, 'embedded')
+    assert.equal(typeof factoryCall?.factoryProps?.onWorkspaceSelected, 'function')
+    await assert.rejects(() => factoryCall.factoryProps.onWorkspaceSelected('ws-other', () => {}), /论文工作区/)
+    await f.settle()
+    assert.ok(f.text().includes('论文对话固定在「论文」工作区'), 'toast should explain fixed paper workspace')
+  })
+})
 console.log(`\nPASS ${passed} / FAIL 0`)
