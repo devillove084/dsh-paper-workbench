@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Post-release plugin market helper (Minor/Major releases -> Awesome DSH Plugin PR + four-source check + Bruce star probe).
+// Post-release plugin market helper (Patch/Minor/Major formal releases -> Awesome DSH Plugin PR + four-source check + Bruce star probe).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -28,7 +28,7 @@ export const TARGET_MARKETS = Object.freeze([
     submission: 'yaml-pr',
     upstream: null,
     record: 'https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/17123',
-    notes: 'Primary community registry; updated via fork YAML PR on Minor/Major releases.',
+    notes: 'Primary community registry; updated via fork YAML PR on formal releases (Patch/Minor/Major).',
   }),
   Object.freeze({
     id: 'dshmarket',
@@ -137,10 +137,10 @@ export function parseSemver(version) {
   return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), prerelease: m[4] || null, normalized: `${m[1]}.${m[2]}.${m[3]}${m[4] ? '-' + m[4] : ''}` }
 }
 
-export function shouldSubmitMarketPr(version, { forcePatch = false } = {}) {
+export function shouldSubmitMarketPr(version, { skipPatch = false } = {}) {
   const v = parseSemver(version)
   if (v.prerelease) return { eligible: false, reason: 'prerelease/canary versions do not submit to plugin markets' }
-  if (v.patch > 0 && !forcePatch) return { eligible: false, reason: 'patch release skipped by Minor/Major market policy (pass --force-patch to override)' }
+  if (v.patch > 0 && skipPatch) return { eligible: false, reason: 'patch release skipped by explicit --skip-patch option' }
   return { eligible: true, version: v.normalized, kind: v.minor === 0 && v.patch === 0 ? 'major' : v.patch === 0 ? 'minor' : 'patch' }
 }
 
@@ -248,8 +248,8 @@ function runCmd(bin, args, { cwd, env, input } = {}) {
   return { ok: !res.error && res.status === 0, status: res.status, stdout: (res.stdout || '').trim(), stderr: (res.stderr || '').trim() }
 }
 
-export function runMarketUpdate({ version, apply = false, forcePatch = false, repoRoot = process.cwd() }) {
-  const gate = shouldSubmitMarketPr(version, { forcePatch })
+export function runMarketUpdate({ version, apply = false, skipPatch = false, repoRoot = process.cwd() }) {
+  const gate = shouldSubmitMarketPr(version, { skipPatch })
   if (!gate.eligible) return { skipped: true, ...gate }
   const values = loadLibrary()
   const ghEnv = childEnvironment(values, ['GH_TOKEN'])
@@ -320,7 +320,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const vIdx = args.indexOf('--version')
   const version = vIdx >= 0 ? args[vIdx + 1] : ''
   const apply = args.includes('--apply')
-  const forcePatch = args.includes('--force-patch')
-  try { console.log(JSON.stringify(runMarketUpdate({ version, apply, forcePatch }), null, 2)) }
+  const skipPatch = args.includes('--skip-patch')
+  try { console.log(JSON.stringify(runMarketUpdate({ version, apply, skipPatch }), null, 2)) }
   catch (err) { console.error(JSON.stringify({ error: err.message })); process.exitCode = 1 }
 }

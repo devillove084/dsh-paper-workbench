@@ -402,6 +402,30 @@ async function main() {
     eq(db.transAll('p-bad').entries, {}, '校验失败不应写入任何数据')
   })
 
+  // ---------------------------------------------------------------- 研读笔记（study_notes）
+  await check('studyNoteUpsert 支持 scope: page 并持久化往返，非法 scope 回退 section', () => {
+    const saved = db.studyNoteUpsert('p-study-page', {
+      title: '第 3 页笔记',
+      scope: 'page',
+      page: 3,
+      markdown: '这一页的关键推导结论。',
+    })
+    eq(saved.scope, 'page')
+    eq(saved.page, 3)
+    const fallback = db.studyNoteUpsert('p-study-page', {
+      title: '未知范围笔记',
+      scope: 'unknown-scope',
+      page: 1,
+      markdown: '应回退为 section。',
+    })
+    eq(fallback.scope, 'section')
+    db.closeDb()
+    const list = db.studyNoteList('p-study-page')
+    eq(list.length, 2)
+    eq(list.find((n) => n.id === saved.id)?.scope, 'page')
+    eq(list.find((n) => n.id === fallback.id)?.scope, 'section')
+  })
+
   // ---------------------------------------------------------------- JSON 退化引擎
   if (process.env.PB_TEST_CHILD !== '1' && engine === 'sqlite') {
     await check('JSON 退化引擎：整套用例在子进程里再跑一遍并通过', () => {
