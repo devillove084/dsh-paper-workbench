@@ -78,6 +78,7 @@ const state = {
   pageNavigation: 0, // 页码输入、用户滚动及阅读生命周期共用的导航代次
   pageObserver: null,
   pageSpy: null,
+  pageResize: null,
   blocks: [],
   zoom: 1,
   fitScale: 2,
@@ -2880,6 +2881,7 @@ function render(force = false) {
   const previousScroll = state.compareScrollTop || 0
   const previousAnchor = previousScroll > 0 && state.compareAnchor ? { ...state.compareAnchor } : null
   const previousPageScroll = state.pageScrollTop || 0
+  const previousPageLeft = pendingScrollReset ? 0 : pageEl?.scrollLeft || 0
   const previousOutline = (document.querySelector('.outline') || {}).scrollTop || 0
   // 重绘会换掉输入框节点：正在对话里打字时把焦点与光标还回去
   const focusChat = !!(document.activeElement && document.activeElement.id === 'chat-input')
@@ -2965,17 +2967,15 @@ function render(force = false) {
   if (outline && previousOutline) outline.scrollTop = previousOutline
   const pageScroller = document.querySelector('.page-scroll')
   if (pageScroller) {
-    // 跳转/缩放：滚到目标页顶部；普通重绘：回到原来的滚动位置
     if (state.pendingPage) {
-      const target = pageScroller.querySelector('[data-page="' + state.pendingPage + '"]')
-      if (target) pageScroller.scrollTop += target.getBoundingClientRect().top - pageScroller.getBoundingClientRect().top
-      state.pageScrollTop = pageScroller.scrollTop
+      alignPage(pageScroller, state.pendingPage)
       state.pendingPage = 0
-    } else if (previousPageScroll) {
+    } else {
       pageScroller.scrollTop = previousPageScroll
+      pageScroller.scrollLeft = previousPageLeft
     }
-    setupPageScroll(pageScroller)
   }
+  setupPageScroll(pageScroller)
   const chatList = document.querySelector('.chat-messages')
   if (chatList) chatList.scrollTop = chatList.scrollHeight
   setupSectionObserver()
@@ -5816,7 +5816,11 @@ function renderCropOverlay(meta, page, wrap) {
 }
 
 function renderPageBlock(meta, page) {
-  const wrap = h('div', { class: 'page-wrap' + (state.cropMode ? ' crop-mode' : ''), 'data-page': String(page) })
+  const wrap = h('div', {
+    class: 'page-wrap' + (state.cropMode ? ' crop-mode' : ''),
+    'data-page': String(page),
+    style: { width: Math.round(state.zoom * 100) + '%' },
+  })
   const image = h('img', { 'data-src': pageImageSrc(meta, page), alt: 'p.' + page, draggable: false })
   image.style.aspectRatio = pageRatio(page)
   image.addEventListener('load', () => {
@@ -5855,16 +5859,37 @@ function renderPageBlock(meta, page) {
   return wrap
 }
 
+// 短页居中，避免视口中线落到邻页。长页从页首开始。
+function alignPage(stage, page) {
+  const target = stage.querySelector('[data-page="' + page + '"]')
+  if (target) {
+    const rect = target.getBoundingClientRect()
+    const offset = rect.height < stage.clientHeight ? (stage.clientHeight - rect.height) / 2 : 0
+    stage.scrollTop += rect.top - stage.getBoundingClientRect().top - offset
+  }
+  state.pageScrollTop = stage.scrollTop
+}
+
 /** 只给视口附近的页发图片与透明文本层请求；同时用「中间那条线」判断当前在读第几页。 */
 function setupPageScroll(stage) {
-  if (!stage) return
   if (state.pageObserver) state.pageObserver.disconnect()
   if (state.pageSpy) state.pageSpy.disconnect()
-  if (typeof IntersectionObserver !== 'function') return
+  if (state.pageResize) state.pageResize.disconnect()
+  if (!stage || typeof IntersectionObserver !== 'function') {
+    state.pageObserver = state.pageSpy = state.pageResize = null
+    return
+  }
   const meta = state.current && state.current.meta
   const seq = state.openSeq
   let navigation = state.pageNavigation
   const current = () => seq === state.openSeq && state.current?.meta.id === meta?.id && state.tab === 'page' && document.querySelector('.page-scroll') === stage
+  // 首尾短页可能无法居中。保留完整可见的目标页，直到读者纵向滚动。
+  const anchor = stage.querySelector('.page-wrap[data-page="' + state.page + '"]')?.getBoundingClientRect()
+  const viewport = stage.getBoundingClientRect()
+  let anchoredTop = anchor && anchor.top >= viewport.top && anchor.bottom <= viewport.bottom ? stage.scrollTop : null
+  let width = stage.clientWidth
+  let height = stage.clientHeight
+  const resizing = () => typeof ResizeObserver === 'function' && (stage.clientWidth !== width || stage.clientHeight !== height)
   let lastVisiblePage = state.page
   const pageAtReadingLine = () => {
     const viewport = stage.getBoundingClientRect()
@@ -5923,6 +5948,7 @@ function setupPageScroll(stage) {
     (entries) => {
       // disconnect() 不撤回已经排队的通知；旧 DOM / 旧导航的通知没有写权限。
       if (!current() || state.pageSpy !== spy || navigation !== state.pageNavigation) return
+      if (anchoredTop !== null || resizing()) return
       for (const entry of entries) {
         if (!entry.isIntersecting) continue
         const page = Number(entry.target.getAttribute('data-page'))
@@ -5941,6 +5967,18 @@ function setupPageScroll(stage) {
   }
   state.pageObserver = loader
   state.pageSpy = spy
+  if (typeof ResizeObserver === 'function') {
+    state.pageResize = new ResizeObserver(() => {
+      if (!current() || state.pageSpy !== spy || !resizing()) return
+      width = stage.clientWidth
+      height = stage.clientHeight
+      if (!width || !height || navigation !== state.pageNavigation) return
+      // 适宽变化会重排所有前页。忽略重排产生的滚动，等读者再次纵向滚动才交还页码跟踪。
+      alignPage(stage, state.page)
+      anchoredTop = stage.scrollTop
+    })
+    state.pageResize.observe(stage)
+  }
   // 主动滚动可以取消尚未完成的页码加载，不等网络回包才交还控制权。
   for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
     stage.addEventListener(type, () => {
@@ -5957,6 +5995,10 @@ function setupPageScroll(stage) {
     () => {
       if (!current() || state.pageSpy !== spy) return
       state.pageScrollTop = stage.scrollTop
+      if (anchoredTop !== null && stage.scrollTop !== anchoredTop && !resizing()) {
+        anchoredTop = null
+        if (navigation === state.pageNavigation) commitPage(pageAtReadingLine())
+      }
       saveSessionSoon()
     },
     { passive: true },
