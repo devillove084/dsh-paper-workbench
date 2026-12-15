@@ -71,6 +71,84 @@ function body(result) {
   return result && typeof result.text === 'string' ? result.text : ''
 }
 
+async function checkReadPages() {
+  const store = await import('../lib/store.js')
+  const py = await findPython()
+  const layouts = ['native-scan', 'scan-native', 'native-native', 'scan-scan']
+  execFileSync(py.python, ['-c', [
+    'import fitz, os, sys',
+    'for layout in sys.argv[2:]:',
+    '    doc = fitz.open()',
+    '    for n, kind in enumerate(layout.split("-"), 1):',
+    '        page = doc.new_page()',
+    '        page.insert_text((72, 150), f"COMPLETE BODY OF PAGE {n}.")',
+    '        if kind == "scan":',
+    '            image = page.get_pixmap().tobytes("png")',
+    '            doc.delete_page(-1)',
+    '            page = doc.new_page()',
+    '            page.insert_image(page.rect, stream=image)',
+    '    doc.save(os.path.join(sys.argv[1], layout + ".pdf"))',
+  ].join('\n'), tmpRoot, ...layouts], { stdio: 'pipe' })
+
+  const ocrCalls = []
+  const read = createTools({
+    'library.get': api['library.get'],
+    'pdf.text': api['pdf.text'],
+    'ocr.text': (args) => {
+      ocrCalls.push(args.pages)
+      return api['ocr.text'](args)
+    },
+  }).find(tool => tool.name === 'paper_read')
+  for (const layout of layouts) {
+    const id = 'p-' + layout
+    const srcPath = path.join(tmpRoot, layout + '.pdf')
+    const pdf = await fsp.readFile(srcPath)
+    await store.addPaper({ id, srcPath, title: layout, pageCount: 2 })
+    const kinds = layout.split('-')
+    const scanned = n => kinds[n - 1] === 'scan'
+    const marker = n => `COMPLETE BODY OF PAGE ${n}.`
+    const section = n => `### [p.${n}](/paper-workbench/app?paper=${id}&page=${n})\n${marker(n)}`
+    if (layout === 'native-scan') {
+      const partial = await read.execute({ id, pages: 'all' })
+      check('paper_read 缺少 OCR 时仅列已读页并明确缺口', !partial.isError && partial.text.includes('本次读取 1\n') &&
+        partial.text.includes(section(1)) && partial.text.includes('第 2 页缺少正文') && !partial.text.includes('[p.2]'))
+    }
+    // 缓存故意逆序，并给有文本层的页提供不同正文，验证按页号合并和原生优先级。
+    const ocr = [2, 1].map(n => `## p.${n}\n${scanned(n) ? marker(n) : 'OCR ALTERNATE'}`).join('\n\n')
+    await store.writeOcr(id, ocr)
+    await store.writeOcrJob(id, { state: 'done', pages: 2, totalPages: 2 })
+    const job = await fsp.readFile(store.paperFile(id, 'ocr.json'))
+    for (const pages of ['1', '2', '1-2', 'all', undefined]) {
+      const label = `paper_read ${layout} ${pages || 'default'}`
+      const wanted = pages === '1' || pages === '2' ? [Number(pages)] : [1, 2]
+      const fallback = wanted.filter(scanned)
+      ocrCalls.length = 0
+      const result = await read.execute(pages === undefined ? { id } : { id, pages })
+      const [header, source = ''] = result.text.split('\n')
+      const expectedBody = wanted.map(section).join('\n\n')
+      check(label + ' 完整正文、顺序和引用', result.isError === false &&
+        result.text.slice(result.text.indexOf('\n\n') + 2) === expectedBody, header)
+      check(label + ' 只查询缺失页的缓存', JSON.stringify(ocrCalls) === JSON.stringify(fallback.length ? [fallback] : []), JSON.stringify(ocrCalls))
+      const native = wanted.filter(n => !scanned(n))
+      const mixed = native.length > 0 && fallback.length > 0
+      check(label + ' 已读页和来源', header.endsWith('本次读取 ' + wanted.join(',')) &&
+        source.includes('PDF 文本层') === (native.length > 0) && source.includes('OCR') === (fallback.length > 0) &&
+        (!mixed || source === `来源：PDF 文本层（第 ${native[0]} 页）、OCR 文本（第 ${fallback[0]} 页）`), source)
+    }
+    check(`paper_read ${layout} 保留 PDF、OCR 和任务记录`, pdf.equals(await fsp.readFile(srcPath)) &&
+      ocr === await store.readOcr(id) && job.equals(await fsp.readFile(store.paperFile(id, 'ocr.json'))))
+    if (layout === 'scan-scan') {
+      await store.writeOcr(id, '## p.1\n  \n## p.2\n' + marker(2))
+      const partial = await read.execute({ id })
+      check('paper_read 忽略空白 OCR 并保留后页', partial.text.includes('本次读取 2\n') && partial.text.includes('第 1 页缺少正文') &&
+        !partial.text.includes('[p.1]') && partial.text.includes(section(2)))
+      const empty = await read.execute({ id, pages: '1' })
+      check('paper_read 全部缺失时提示 OCR 且不虚报来源', empty.text.includes('第 1 页缺少正文') && empty.text.includes('paper_ocr') &&
+        !empty.text.includes('本次读取 1') && !empty.text.includes('来源：'))
+    }
+  }
+}
+
 async function checkDocPageLimit() {
   const store = await import('../lib/store.js')
   const py = await findPython()
@@ -114,6 +192,13 @@ async function checkDocPageLimit() {
     const boundary = await docTool.execute({ id, pages: '1-100,51-200,200', maxChars: 160000 })
     check('paper_doc ' + label + ' 去重后 200 页仍可读取', boundary.isError === false && body(boundary).includes('[p.200]') && !body(boundary).includes('[p.201]'))
   }
+
+  for (const pages of ['all', '1-201']) {
+    const result = await call('paper_read', { id: 'p-limit-get', pages })
+    check('paper_read 拒绝超限 ' + pages, result.isError && /200.*本次未读取任何页/.test(result.text))
+  }
+  const read = await call('paper_read', { id: 'p-limit-get', pages: '1-100,51-200,200' })
+  check('paper_read 去重后 200 页仍可读取', !read.isError && read.text.includes('[p.200]') && !read.text.includes('[p.201]'))
 
   const doc = {
     pdf: { pages: 2 },
@@ -272,6 +357,7 @@ async function checkNetworkProxyPassthrough() {
 
 async function main() {
   await checkNotesRequiredText()
+  await checkReadPages()
   await checkDocPageLimit()
   await checkNetworkProxyPassthrough()
   const sampleInfo = await resolveSamplePdf()

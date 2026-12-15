@@ -908,7 +908,7 @@ button.ai-chip:hover:not(:disabled) {
   padding: 10px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   min-width: 0;
   flex: 1 1 auto;
@@ -920,8 +920,9 @@ button.ai-chip:hover:not(:disabled) {
   box-shadow: var(--shadow);
   background: #fff;
   line-height: 0;
-  width: 100%;
-  max-width: 980px;
+  flex: none;
+  /* 有余量时居中，放大溢出时从左边缘开始滚动。 */
+  margin-inline: auto;
 }
 .page-wrap img { width: 100%; height: auto; display: block; }
 /* 连续滚动：页与页之间留出"纸缝"，右下角标页码 */
