@@ -1803,7 +1803,7 @@ def _run_self_test(base, started):
         }],
     }]})
     if not zh.get("ok") or zh.get("blocks") != 1 or not zh_pdf.is_file():
-        return fail(f"zhpdf 检查失败：{zh.get('error') or f'替换了 {zh.get('blocks')} 段'}")
+        return fail("zhpdf 检查失败：" + (zh.get("error") or f"替换了 {zh.get('blocks')} 段"))
     zh_doc = fitz.open(str(zh_pdf))
     try:
         zh_text = zh_doc[0].get_text()
@@ -1827,8 +1827,7 @@ def _run_self_test(base, started):
         }],
     }]})
     if not bottom.get("ok") or bottom.get("blocks") != 0 or bottom.get("skipped") != 1:
-        return fail(f"zhpdf 页底长译文应整段跳过：{bottom.get('blocks')}/{
-            bottom.get('skipped')}")
+        return fail(f"zhpdf 页底长译文应整段跳过：{bottom.get('blocks')}/{bottom.get('skipped')}")
     bottom_doc = fitz.open(str(zh_bottom_pdf))
     try:
         bottom_text = bottom_doc[0].get_text()

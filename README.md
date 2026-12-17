@@ -1,5 +1,24 @@
 # 论文工作台 · dsh-paper-workbench
 
+> 本仓库是基于 [qianxi-00/dsh-paper-workbench](https://github.com/qianxi-00/dsh-paper-workbench) v2.2.1 的二次开发版本（MIT），面向个人学习闭环维护。
+
+## 二次开发功能（本仓库）
+
+- **论文路线**：接入 [LLMZeroToHero](https://github.com/devillove084/LLMZeroToHero) 的 11 阶段 / 553 篇中英对照论文（47 篇 ★必读），支持按阶段查看进度、搜索筛选、一键入库（link 模式，不复制 PDF）、入库并阅读。
+- **三步学习闭环**：发现（经典主线 + arXiv/OpenAlex 检索）→ 精读（双 PDF 原文页 / 对照 / 全文导读 / 讲解本节 / 读懂检查）→ 沉淀（一句话结论 + 结构化理解 + 工作台研读笔记 → `/root/study/learning/papers`，自动生成分享稿与索引 `README.md`）。
+- **沉淀库**：支持复制分享稿、AI 润色分享稿、展开全文、下载 Markdown、删除，以及「已读待沉淀」列表。
+- **Agent 工具**：新增 `paper_roadmap`（路线查询/搜索/推荐下一本/按阶段入库）与 `paper_deposit`（读写沉淀）。
+- **部署修复**：允许非 loopback Host 直连访问；arXiv 下载改走 `export.arxiv.org`；修复 `assets/pdf_tool.py` 自检 f-string 语法错误。
+
+### 本地数据约定
+
+- 论文工作台数据：`~/.dsh/paper-workbench`（可由 `DSH_PAPER_WORKBENCH_DATA` 覆盖）
+- LLMZeroToHero 仓库：默认 `/root/study/learning/llm-zero-to-hero`（可由 `DSH_LLM_ZERO_TO_HERO_DIR` 覆盖）
+- 路线清单缓存：`<数据目录>/roadmap/llm-zero-to-hero.json`（「刷新路线」重建）
+- 沉淀仓库：默认 `/root/study/learning/papers`（可由 `DSH_PAPER_NOTES_REPO` 覆盖）
+
+---
+
 [![Release](https://img.shields.io/github/v/release/qianxi-00/dsh-paper-workbench)](https://github.com/qianxi-00/dsh-paper-workbench/releases/latest)
 [![npm](https://img.shields.io/npm/v/dsh-paper-workbench)](https://www.npmjs.com/package/dsh-paper-workbench)
 [![CI](https://github.com/qianxi-00/dsh-paper-workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/qianxi-00/dsh-paper-workbench/actions/workflows/ci.yml)

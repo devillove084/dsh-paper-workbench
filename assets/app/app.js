@@ -114,6 +114,49 @@ const state = {
   latestFeed: { loading: false, loaded: false, mode: 'subs', topicFilter: 'all', domainId: '', category: '', items: [], topics: [], domains: [], error: '', partialErrors: [], warnings: [], page: 0, nextCursor: null, hasMore: false, seq: 0, abort: null },
   onlineNavCollapsed: false,
   browseHistory: { open: false, items: [], q: '', loading: false, error: '' },
+  mode: 'discover', // discover | read | deposit
+  discoverView: 'route', // route | search
+  roadmap: {
+    loading: false,
+    loaded: false,
+    error: '',
+    data: null,
+    query: '',
+    stage: 'all',
+    status: 'all',
+    mustReadOnly: false,
+    expanded: new Set(),
+    busy: '',
+    message: '',
+  },
+  deposit: {
+    loaded: false,
+    loading: false,
+    error: '',
+    entries: [],
+    repo: '',
+    expanded: new Set(),
+    content: {},
+    busy: '',
+    message: '',
+  },
+  depositModal: {
+    open: false,
+    paperId: '',
+    title: '',
+    oneLiner: '',
+    problem: '',
+    method: '',
+    insight: '',
+    reusable: '',
+    questions: '',
+    shareDraft: '',
+    markRead: true,
+    includeStudyNotes: true,
+    existing: false,
+    busy: false,
+    error: '',
+  },
   dbTestResult: null,
   dbBusy: '',
   netTestResult: null,
@@ -2444,6 +2487,7 @@ async function openPaper(id, options = {}) {
     if (seq !== state.openSeq) return
     state.current = value
     loaded = true
+    state.mode = 'read'
     const wantedPage = restore && Number(restore.page) > 0 ? Number(restore.page) : value.meta.lastReadPage || 1
     state.page = normalizePage(wantedPage, value.meta.pageCount || 1)
     state.pageInfo = null
@@ -2451,7 +2495,9 @@ async function openPaper(id, options = {}) {
     state.card = null
     state.ocr = value.ocr || null
     state.ocrBusy = ''
-    state.tab = (restore && restore.tab) || 'compare'
+    state.tab =
+      (restore && restore.tab) ||
+      ((value.meta.tags || []).includes('中英对照') ? 'page' : 'compare')
     state.doc = null
     state.docError = ''
     state.trans = {}
@@ -3026,6 +3072,7 @@ function renderModals() {
   if (state.globalSearch.open) overlays.push(renderGlobalSearchModal())
   if (state.graphModal.open) overlays.push(renderGraphModal())
   if (state.exportModal.open) overlays.push(renderExportModal())
+  if (state.depositModal.open) overlays.push(renderDepositModal())
   root.hidden = overlays.length === 0
   root.replaceChildren(...overlays)
   if (prevSettingsScroll > 0) {
@@ -3090,20 +3137,39 @@ function renderSide() {
       h(
         'div',
         { class: 'side-actions' },
-        h('button', { onclick: importByPath }, '＋ 按路径导入'),
-        h('button', { onclick: uploadPdf }, '上传 PDF'),
-        obsidianEnabled()
-          ? h('button', { onclick: importFromVault, title: '扫描 Obsidian 卡片里记录的原始 PDF 并入库' }, '从笔记库导入')
-          : null,
-        h('button', { onclick: importFromDir, title: '批量导入本地 PDF；子目录最多扫描 4 层、每次最多 500 份，未扫描范围会在结果中说明' }, '批量导入目录'),
-        h('button', { id: 'open-citations-modal', onclick: () => openCitationsModal('export'), title: '多格式引用导出与 BibTeX / RIS / Zotero 批量导入' }, '引用 / 导入导出'),
-        h('button', { id: 'open-global-search', onclick: () => openGlobalSearch(), title: '跨论文检索全文、译文与研读笔记（FTS5 / BM25）' }, '全库检索'),
-        h('button', { id: 'open-auto-classify', onclick: () => openClassifyModal(), title: '规则 + AI 双层智能分类与标签整理（预览勾选后应用）' }, '✨ 智能分类'),
-        h('button', { onclick: () => toggleOnline() }, state.tab === 'online' ? '返回阅读' : '在线检索'),
-        state.picked.size > 0
-          ? h('button', { class: 'primary', onclick: comparePicked, title: '让 agent 对比这些论文并写一篇方向综述' }, '对比综述 (' + state.picked.size + ')')
-          : null,
-        state.picked.size > 0 ? h('button', { class: 'ghost', onclick: () => { state.picked.clear(); render() } }, '取消选择') : null,
+        h(
+          'details',
+          { class: 'side-menu' },
+          h('summary', {}, '＋ 导入'),
+          h(
+            'div',
+            { class: 'side-menu-body' },
+            h('button', { onclick: importByPath }, '按路径导入'),
+            h('button', { onclick: uploadPdf }, '上传 PDF'),
+            h('button', { onclick: importFromDir, title: '批量导入本地 PDF；子目录最多 4 层、每次最多 500 份' }, '批量导入目录'),
+            obsidianEnabled() ? h('button', { onclick: importFromVault }, '从笔记库导入') : null,
+          ),
+        ),
+        h(
+          'details',
+          { class: 'side-menu' },
+          h('summary', {}, '工具'),
+          h(
+            'div',
+            { class: 'side-menu-body' },
+            h('button', { onclick: () => setDiscoverView('search') }, '在线检索'),
+            h('button', { onclick: () => setDiscoverView('route') }, '经典主线'),
+            h('button', { id: 'open-global-search', onclick: () => openGlobalSearch() }, '全库检索'),
+            h('button', { id: 'open-citations-modal', onclick: () => openCitationsModal('export') }, '引用 / 导入导出'),
+            h('button', { id: 'open-auto-classify', onclick: () => openClassifyModal() }, '智能分类'),
+            state.picked.size > 0
+              ? h('button', { class: 'primary', onclick: comparePicked }, '对比综述 (' + state.picked.size + ')')
+              : null,
+            state.picked.size > 0
+              ? h('button', { onclick: () => { state.picked.clear(); render() } }, '取消选择')
+              : null,
+          ),
+        ),
       ),
       h(
         'div',
@@ -3133,7 +3199,7 @@ function renderSide() {
       'div',
       { class: 'tree' },
       filtered.length === 0
-        ? h('div', { class: 'hint', style: { padding: '10px 6px' } }, state.filter ? '没有命中；换个关键词试试。' : '还没有论文。用上面的按钮导入，或先去在线检索。')
+        ? h('div', { class: 'hint', style: { padding: '10px 6px' } }, state.filter ? '没有命中；换个关键词试试。' : '还没有论文。点「＋ 导入」，或去「发现」从经典主线开始。')
         : [...groups.entries()].map(([topic, items]) => {
             const open = isOpen(topic)
             return h(
@@ -3671,17 +3737,1156 @@ function collapseAllGroups(topicKeys, searching) {
 }
 
 function toggleOnline() {
-  state.tab = state.tab === 'online' ? (state.current ? 'compare' : 'online') : 'online'
-  if (state.tab === 'online' && !state.latestFeed.loaded && !state.latestFeed.loading && (state.fullConfig?.topics || state.health?.obsidian !== undefined)) {
+  setDiscoverView(state.mode === 'discover' && state.discoverView === 'search' ? 'route' : 'search')
+}
+
+function toggleRoadmap() {
+  setDiscoverView('route')
+}
+
+function setDiscoverView(view) {
+  state.mode = 'discover'
+  state.discoverView = view === 'search' ? 'search' : 'route'
+  if (
+    state.discoverView === 'search' &&
+    !state.latestFeed.loaded &&
+    !state.latestFeed.loading &&
+    (state.fullConfig?.topics || state.health?.obsidian !== undefined)
+  ) {
     loadLatestFeed().catch(() => {})
+  }
+  if (
+    state.discoverView === 'route' &&
+    !state.roadmap.loaded &&
+    !state.roadmap.loading
+  ) {
+    void loadRoadmap().then(() => render())
   }
   render()
 }
 
+function setMode(mode) {
+  const next = ['discover', 'read', 'deposit'].includes(mode) ? mode : 'discover'
+  if (next === 'discover') {
+    setDiscoverView(state.discoverView)
+    return
+  }
+  state.mode = next
+  if (next === 'deposit' && !state.deposit.loaded && !state.deposit.loading) {
+    render()
+    void loadDeposits().then(() => render())
+    return
+  }
+  render()
+}
+
+async function loadRoadmap() {
+  const rm = state.roadmap
+  rm.loading = true
+  rm.error = ''
+  try {
+    rm.data = await rpc('roadmap.get')
+    rm.loaded = true
+    if (rm.expanded.size === 0 && rm.data && rm.data.available) {
+      const stages = rm.data.stages || []
+      const focus =
+        stages.find(
+          (stage) =>
+            stage.stats &&
+            (stage.stats.read > 0 ||
+              stage.stats.reading > 0 ||
+              stage.stats.mustReadRead < stage.stats.mustRead),
+        ) || stages[0]
+      if (focus) rm.expanded.add(focus.id)
+    }
+  } catch (error) {
+    rm.error = error.message || String(error)
+  } finally {
+    rm.loading = false
+  }
+}
+
+async function syncRoadmap() {
+  const rm = state.roadmap
+  if (rm.busy) return
+  rm.busy = 'sync'
+  rm.message = ''
+  render()
+  try {
+    const result = await rpc('roadmap.sync', {})
+    await loadRoadmap()
+    rm.message = `路线已刷新：${result.total} 篇 / ${result.stages} 个阶段`
+    toast(rm.message)
+  } catch (error) {
+    rm.error = error.message || String(error)
+    toast('刷新路线失败：' + error.message)
+  } finally {
+    rm.busy = ''
+    render()
+  }
+}
+
+async function importRoadmap(args) {
+  const rm = state.roadmap
+  if (rm.busy) return
+  rm.busy =
+    args && args.stage !== undefined
+      ? 'stage:' + args.stage
+      : args && args.all
+        ? 'all'
+        : 'keys'
+  rm.message = ''
+  render()
+  try {
+    const result = await rpc('roadmap.import', args)
+    const failed = (result.failed || []).length
+    rm.message = `已导入 ${result.imported} 篇，已存在 ${result.existed} 篇${failed ? `，失败 ${failed} 篇` : ''}`
+    await loadLibrary()
+    await loadRoadmap()
+    toast(rm.message)
+  } catch (error) {
+    rm.message = '导入失败：' + error.message
+    toast(rm.message)
+  } finally {
+    rm.busy = ''
+    render()
+  }
+}
+
+function roadmapStatusText(status) {
+  if (status === 'read') return '已读'
+  if (status === 'reading') return '阅读中'
+  if (status === 'none') return '未入库'
+  return '未读'
+}
+
+async function setPaperStatus(id, status) {
+  if (!id) return
+  await rpc('library.update', { id, patch: { status } })
+  if (state.current && state.current.meta.id === id) state.current.meta.status = status
+  await loadLibrary()
+  if (state.roadmap.loaded) await loadRoadmap()
+}
+
+async function toggleCurrentRead() {
+  const meta = state.current && state.current.meta
+  if (!meta) return
+  const next = meta.status === 'read' ? 'unread' : 'read'
+  try {
+    await setPaperStatus(meta.id, next)
+    render()
+  } catch (error) {
+    toast('更新阅读状态失败：' + error.message)
+  }
+}
+
+async function toggleRoadmapRead(paper) {
+  if (!paper || !paper.libraryId) return
+  const next = paper.status === 'read' ? 'unread' : 'read'
+  try {
+    await setPaperStatus(paper.libraryId, next)
+    render()
+  } catch (error) {
+    toast('更新阅读状态失败：' + error.message)
+  }
+}
+
+async function openRoadmapPaper(paper) {
+  if (!paper) return
+  const rm = state.roadmap
+  let id = paper.libraryId
+  if (!id) {
+    rm.busy = 'open:' + paper.key
+    render()
+    try {
+      const result = await rpc('roadmap.import', { keys: [paper.key] })
+      const item =
+        (result.items || []).find((entry) => entry.key === paper.key) || (result.items || [])[0]
+      id = item && item.id
+      await loadLibrary()
+      await loadRoadmap()
+    } catch (error) {
+      rm.busy = ''
+      toast('入库失败：' + error.message)
+      render()
+      return
+    }
+    rm.busy = ''
+    if (!id) {
+      toast('入库失败：没有找到可用的 PDF')
+      render()
+      return
+    }
+  }
+  await openPaper(id)
+}
+
+function renderRoadmap() {
+  const rm = state.roadmap
+  if (!rm.loaded && !rm.loading && !rm.error) {
+    void loadRoadmap().then(() => render())
+  }
+  if (!rm.loaded) {
+    return h(
+      'div',
+      { class: 'roadmap' },
+      h(
+        'div',
+        { class: 'empty' },
+        h('h2', {}, rm.error ? '论文路线读取失败' : '读取 LLMZeroToHero 论文路线…'),
+        rm.error ? h('p', { class: 'hint' }, rm.error) : null,
+        rm.error
+          ? h(
+              'div',
+              { class: 'empty-actions' },
+              h(
+                'button',
+                {
+                  class: 'primary',
+                  onclick: () => {
+                    rm.error = ''
+                    void loadRoadmap().then(() => render())
+                  },
+                },
+                '重试',
+              ),
+            )
+          : null,
+      ),
+    )
+  }
+  const data = rm.data || {}
+  if (!data.available) {
+    return h(
+      'div',
+      { class: 'roadmap' },
+      h(
+        'div',
+        { class: 'empty' },
+        h('h2', {}, '还没有生成 LLMZeroToHero 路线清单'),
+        h('p', { class: 'hint' }, data.hint || '请先刷新路线'),
+        h(
+          'div',
+          { class: 'empty-actions' },
+          h(
+            'button',
+            { class: 'primary', disabled: rm.busy === 'sync', onclick: syncRoadmap },
+            rm.busy === 'sync' ? '刷新中…' : '刷新路线',
+          ),
+          h('button', { onclick: toggleOnline }, '去在线检索'),
+        ),
+      ),
+    )
+  }
+  const stats = data.stats || {}
+  const stages = data.stages || []
+  const query = rm.query.trim().toLowerCase()
+  const filtering =
+    query !== '' || rm.mustReadOnly || rm.status !== 'all' || rm.stage !== 'all'
+  const visible = stages
+    .filter((stage) => rm.stage === 'all' || String(stage.index) === String(rm.stage))
+    .map((stage) => ({
+      stage,
+      papers: (stage.papers || []).filter((paper) => {
+        if (rm.mustReadOnly && !paper.mustRead) return false
+        if (rm.status === 'none' && paper.status !== 'none') return false
+        if (rm.status !== 'all' && rm.status !== 'none' && paper.status !== rm.status) {
+          return false
+        }
+        if (!query) return true
+        return [paper.title, paper.key, paper.arxivId, paper.guide, stage.title, stage.shortTitle]
+          .join(' ')
+          .toLowerCase()
+          .includes(query)
+      }),
+    }))
+    .filter((item) => item.papers.length > 0 || !filtering)
+  const readPct = stats.total ? Math.round(((stats.read || 0) / stats.total) * 100) : 0
+  const next = data.next
+  const allImported = stats.total > 0 && stats.imported >= stats.total
+  return h(
+    'div',
+    { class: 'roadmap' },
+    h(
+      'div',
+      { class: 'roadmap-head' },
+        h(
+          'div',
+          { class: 'roadmap-title-row' },
+          h('h2', {}, data.title || 'LLMZeroToHero'),
+          h(
+            'a',
+            { class: 'hint', href: data.source, target: '_blank', rel: 'noreferrer' },
+            'GitHub',
+          ),
+          h('span', { class: 'spacer' }),
+          h(
+            'button',
+            {
+              class: 'ghost',
+              disabled: Boolean(rm.busy),
+              onclick: syncRoadmap,
+              title: '重新解析 README 与 translated 目录',
+            },
+            rm.busy === 'sync' ? '刷新中…' : '刷新路线',
+          ),
+          h(
+            'button',
+            {
+              class: 'ghost' + (rm.mustReadOnly ? ' active' : ''),
+              onclick: () => {
+                rm.mustReadOnly = !rm.mustReadOnly
+                render()
+              },
+              title: '只看 ★ 必读快速通道',
+            },
+            '★ 必读',
+          ),
+          h(
+            'button',
+            {
+              class: 'primary',
+              disabled: Boolean(rm.busy) || allImported,
+              onclick: () => importRoadmap({ all: true }),
+              title: allImported
+                ? '已全部入库'
+                : '把路线论文加入文献库（引用原 PDF，不复制）',
+            },
+            rm.busy === 'all' ? '导入中…' : allImported ? '已全部入库' : '一键导入全部',
+          ),
+        ),
+        h(
+          'div',
+          { class: 'hint' },
+          `${data.subtitle || ''} · ${data.total || 0} 篇（精读表 ${data.listedTotal || 0} + 目录补充 ${(data.total || 0) - (data.listedTotal || 0)}）`,
+        ),
+        h(
+          'div',
+          { class: 'roadmap-stats' },
+          h('span', {}, '已读', h('b', {}, `${stats.read || 0}/${stats.total || 0}`), ` (${readPct}%)`),
+          h('span', {}, '阅读中', h('b', {}, String(stats.reading || 0))),
+          h('span', {}, '已入库', h('b', {}, `${stats.imported || 0}/${stats.total || 0}`)),
+          h('span', {}, '★ 必读', h('b', {}, `${stats.mustReadRead || 0}/${stats.mustRead || 0}`)),
+        ),
+        h(
+          'div',
+          { class: 'roadmap-progress' },
+          h('span', { style: { width: readPct + '%' } }),
+        ),
+        next
+          ? h(
+              'div',
+              { class: 'roadmap-next' },
+              h(
+                'div',
+                { class: 'roadmap-next-main' },
+                h(
+                  'div',
+                  { class: 'hint' },
+                  `继续阅读 · ${next.stageTitle}${next.mustRead ? ' · ★必读' : ''}`,
+                ),
+                h('div', { class: 'roadmap-next-title' }, next.title),
+                next.guide ? h('div', { class: 'hint' }, next.guide) : null,
+              ),
+              h(
+                'button',
+                {
+                  class: 'primary',
+                  disabled: Boolean(rm.busy),
+                  onclick: () => openRoadmapPaper(next),
+                },
+                rm.busy === 'open:' + next.key
+                  ? '打开中…'
+                  : next.libraryId
+                    ? '继续阅读'
+                    : '入库并阅读',
+              ),
+            )
+          : null,
+        rm.message ? h('div', { class: 'hint' }, rm.message) : null,
+      ),
+      h(
+        'div',
+        { class: 'roadmap-filters' },
+        h('input', {
+          type: 'search',
+          placeholder: '搜索 553 篇：标题 / arXiv / 导读',
+          value: rm.query,
+          oninput: (event) => {
+            rm.query = event.target.value
+            render()
+            const nextInput = document.querySelector('.roadmap-filters input')
+            if (nextInput) {
+              nextInput.focus()
+              nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length)
+            }
+          },
+        }),
+        h(
+          'select',
+          {
+            value: rm.stage,
+            onchange: (event) => {
+              rm.stage = event.target.value
+              render()
+            },
+          },
+          h('option', { value: 'all' }, '全部阶段'),
+          ...stages.map((stage) =>
+            h('option', { value: String(stage.index) }, `${stage.title} (${stage.count})`),
+          ),
+        ),
+        h(
+          'select',
+          {
+            value: rm.status,
+            onchange: (event) => {
+              rm.status = event.target.value
+              render()
+            },
+          },
+          h('option', { value: 'all' }, '全部状态'),
+          h('option', { value: 'none' }, '未入库'),
+          h('option', { value: 'unread' }, '未读'),
+          h('option', { value: 'reading' }, '阅读中'),
+          h('option', { value: 'read' }, '已读'),
+        ),
+        h(
+          'button',
+          {
+            class: 'switch' + (rm.mustReadOnly ? ' on' : ''),
+            onclick: () => {
+              rm.mustReadOnly = !rm.mustReadOnly
+              render()
+            },
+            title: '只看 ★ 必读快速通道（约 40 篇）',
+          },
+          '只看 ★ 必读',
+        ),
+      ),
+      h(
+        'div',
+        { class: 'roadmap-list' },
+        ...visible.map(({ stage, papers }) => {
+          const open = rm.expanded.has(stage.id) || filtering
+          const st = stage.stats || {}
+          const pct = st.total ? Math.round(((st.read || 0) / st.total) * 100) : 0
+          const importedAll = st.total > 0 && st.imported >= st.total
+          const toggleStage = () => {
+            if (rm.expanded.has(stage.id)) rm.expanded.delete(stage.id)
+            else rm.expanded.add(stage.id)
+            render()
+          }
+          return h(
+            'div',
+            { class: 'roadmap-stage', key: stage.id },
+            h(
+              'div',
+              {
+                class: 'roadmap-stage-head',
+                role: 'button',
+                tabindex: '0',
+                'aria-expanded': open ? 'true' : 'false',
+                onclick: toggleStage,
+                onkeydown: (event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return
+                  event.preventDefault()
+                  toggleStage()
+                },
+              },
+              h('span', { class: 'roadmap-stage-caret' }, open ? '▾' : '▸'),
+              h('span', { class: 'roadmap-stage-title' }, stage.title),
+              h(
+                'span',
+                { class: 'roadmap-stage-meta' },
+                `${stage.count} 篇 · ★${stage.mustReadCount || 0} · 已读 ${st.read || 0}/${st.total || 0}`,
+              ),
+              h('span', { class: 'spacer' }),
+              h(
+                'button',
+                {
+                  class: 'ghost',
+                  disabled: Boolean(rm.busy) || importedAll,
+                  onclick: (event) => {
+                    event.stopPropagation()
+                    importRoadmap({ stage: stage.index })
+                  },
+                  title: '把本阶段论文加入文献库（引用原 PDF，不复制）',
+                },
+                rm.busy === 'stage:' + stage.index
+                  ? '导入中…'
+                  : importedAll
+                    ? '已入库'
+                    : '导入本阶段',
+              ),
+            ),
+            h(
+              'div',
+              { class: 'roadmap-stage-bar' },
+              h('span', { style: { width: pct + '%' } }),
+            ),
+            open
+              ? h(
+                  'div',
+                  { class: 'roadmap-stage-body' },
+                  ...papers.map((paper) => {
+                    const busyOpen = rm.busy === 'open:' + paper.key
+                    return h(
+                      'div',
+                      {
+                        class: 'roadmap-row' + (paper.status === 'read' ? ' is-read' : ''),
+                        key: paper.key,
+                      },
+                      h(
+                        'span',
+                        {
+                          class: 'roadmap-star' + (paper.mustRead ? ' on' : ''),
+                          title: paper.mustRead ? '★ 必读' : '',
+                        },
+                        paper.mustRead ? '★' : '·',
+                      ),
+                      h(
+                        'div',
+                        { class: 'roadmap-row-main' },
+                        h(
+                          'button',
+                          {
+                            class: 'link roadmap-row-title',
+                            onclick: () => openRoadmapPaper(paper),
+                            title: paper.title,
+                          },
+                          paper.title,
+                        ),
+                        h(
+                          'div',
+                          { class: 'roadmap-row-meta' },
+                          h('span', {}, paper.arxivId || paper.key),
+                          paper.listed === false
+                            ? h('span', { class: 'badge' }, '目录补充')
+                            : null,
+                          h('span', {}, '中英对照'),
+                          paper.guide ? h('span', {}, paper.guide) : null,
+                        ),
+                      ),
+                      h(
+                        'div',
+                        { class: 'roadmap-row-actions' },
+                        h(
+                          'span',
+                          {
+                            class:
+                              'roadmap-status' +
+                              (paper.status && paper.status !== 'none' ? ' ' + paper.status : ''),
+                          },
+                          roadmapStatusText(paper.status),
+                        ),
+                        h(
+                          'button',
+                          {
+                            class: 'ghost',
+                            disabled: busyOpen || Boolean(rm.busy),
+                            onclick: () => openRoadmapPaper(paper),
+                          },
+                          busyOpen ? '打开中…' : paper.libraryId ? '阅读' : '入库并阅读',
+                        ),
+                        paper.libraryId
+                          ? h(
+                              'button',
+                              {
+                                class: 'ghost',
+                                disabled: Boolean(rm.busy),
+                                onclick: () => toggleRoadmapRead(paper),
+                                title: paper.status === 'read' ? '标回未读' : '标记已读',
+                              },
+                              paper.status === 'read' ? '标回未读' : '标记已读',
+                            )
+                          : null,
+                        paper.arxivId
+                          ? h(
+                              'a',
+                              {
+                                class: 'hint roadmap-link',
+                                href: `https://arxiv.org/abs/${paper.arxivId}`,
+                                target: '_blank',
+                                rel: 'noreferrer',
+                                title: '打开 arXiv 原页',
+                              },
+                              'arXiv',
+                            )
+                          : null,
+                      ),
+                    )
+                  }),
+                )
+              : null,
+          )
+        }),
+        visible.length === 0
+          ? h(
+              'div',
+              { class: 'empty' },
+              h('h2', {}, '没有匹配的论文'),
+              h('p', { class: 'hint' }, '调整搜索关键词或筛选条件。'),
+            )
+          : null,
+      ),
+  )
+}
+
+async function loadDeposits() {
+  const d = state.deposit
+  d.loading = true
+  d.error = ''
+  try {
+    const res = await rpc('deposit.list')
+    d.entries = Array.isArray(res.entries) ? res.entries : []
+    d.repo = res.repo || ''
+    d.loaded = true
+  } catch (error) {
+    d.error = error.message || String(error)
+  } finally {
+    d.loading = false
+  }
+}
+
+function openDepositModal(paperId) {
+  const id = paperId || (state.current && state.current.meta && state.current.meta.id) || ''
+  if (!id) {
+    toast('先打开一篇论文，或从沉淀列表选择')
+    return
+  }
+  const paper =
+    (state.current && state.current.meta && state.current.meta.id === id && state.current.meta) ||
+    (state.papers || []).find((item) => item.id === id) ||
+    null
+  const entry = (state.deposit.entries || []).find((item) => item.paperId === id) || null
+  state.depositModal = {
+    open: true,
+    paperId: id,
+    title: (paper && paper.title) || (entry && entry.title) || id,
+    oneLiner: (entry && entry.oneLiner) || '',
+    problem: (entry && entry.problem) || '',
+    method: (entry && entry.method) || '',
+    insight: (entry && entry.insight) || '',
+    reusable: (entry && entry.reusable) || '',
+    questions: (entry && entry.questions) || '',
+    shareDraft: (entry && entry.shareDraft) || '',
+    markRead: true,
+    includeStudyNotes: true,
+    existing: Boolean(entry),
+    busy: false,
+    error: '',
+  }
+  renderModals()
+}
+
+function closeDepositModal() {
+  const dm = state.depositModal
+  if (dm.busy) return
+  dm.open = false
+  renderModals()
+}
+
+async function saveDepositModal() {
+  const dm = state.depositModal
+  if (dm.busy) return
+  if (!String(dm.oneLiner || '').trim()) {
+    dm.error = '请先写一句话结论，这是沉淀的核心。'
+    renderModals()
+    return
+  }
+  dm.busy = true
+  dm.error = ''
+  renderModals()
+  try {
+    const res = await rpc('deposit.save', {
+      id: dm.paperId,
+      oneLiner: dm.oneLiner,
+      problem: dm.problem,
+      method: dm.method,
+      insight: dm.insight,
+      reusable: dm.reusable,
+      questions: dm.questions,
+      shareDraft: dm.shareDraft,
+      includeStudyNotes: dm.includeStudyNotes,
+      markRead: dm.markRead,
+    })
+    dm.busy = false
+    dm.open = false
+    state.deposit.loaded = false
+    state.deposit.message = '已沉淀到 ' + (res.path || res.repo || '学习仓库')
+    await loadLibrary()
+    await loadDeposits()
+    if (state.roadmap.loaded) await loadRoadmap()
+    renderModals()
+    toast('已沉淀到学习仓库')
+    render()
+  } catch (error) {
+    dm.busy = false
+    dm.error = error.message || String(error)
+    renderModals()
+  }
+}
+
+async function toggleDepositExpanded(entry) {
+  const d = state.deposit
+  if (d.expanded.has(entry.paperId)) {
+    d.expanded.delete(entry.paperId)
+    render()
+    return
+  }
+  d.expanded.add(entry.paperId)
+  render()
+  if (!Object.prototype.hasOwnProperty.call(d.content, entry.paperId)) {
+    try {
+      const res = await rpc('deposit.read', { paperId: entry.paperId })
+      d.content[entry.paperId] = res.markdown || ''
+    } catch (error) {
+      d.content[entry.paperId] = ''
+      toast('读取沉淀失败：' + error.message)
+    }
+    render()
+  }
+}
+
+async function deleteDepositEntry(entry) {
+  if (!window.confirm('从学习仓库删除这篇沉淀笔记？（论文与工作台笔记不受影响）')) return
+  try {
+    await rpc('deposit.delete', { paperId: entry.paperId })
+    state.deposit.expanded.delete(entry.paperId)
+    delete state.deposit.content[entry.paperId]
+    await loadDeposits()
+    render()
+    toast('已删除沉淀')
+  } catch (error) {
+    toast('删除沉淀失败：' + error.message)
+  }
+}
+
+function polishShareDraft(entry) {
+  const text = String(entry.shareDraft || entry.oneLiner || '').trim()
+  if (!text) {
+    toast('这条沉淀还没有分享稿')
+    return
+  }
+  insertGeneralPrompt(
+    '请把下面这篇论文的分享稿润色成 200 字左右、适合群聊/组会分享的中文短文，保留核心信息、不夸张：\n\n' +
+      text,
+  )
+}
+
+function openComprehensionCheck() {
+  const meta = state.current && state.current.meta
+  if (!meta) {
+    toast('先打开一篇论文')
+    return
+  }
+  if (NATIVE_READER && state.native.available !== true) {
+    toast('原生会话尚未连接，请在右侧选择或新建对话')
+    return
+  }
+  const prompt =
+    '请针对《' +
+    meta.title +
+    '》（id="' +
+    meta.id +
+    '"）做一次「读懂检查」：\n' +
+    '1. 用 3 句话概括：要解决的问题、核心方法、关键结论；\n' +
+    '2. 出 5 道由浅入深的检查题（先只出题，不给答案）；\n' +
+    '3. 等我回答后逐题点评，指出我哪里还没真正读懂。\n' +
+    '请引用原文页码。'
+  sendQuick(prompt, { scope: 'paper' })
+}
+
+function renderDiscover() {
+  const view = state.discoverView === 'search' ? 'search' : 'route'
+  const subBtn = (key, label, title) =>
+    h(
+      'button',
+      {
+        class: 'seg-btn' + (view === key ? ' active' : ''),
+        role: 'radio',
+        'aria-checked': view === key ? 'true' : 'false',
+        title,
+        onclick: () => setDiscoverView(key),
+      },
+      label,
+    )
+  return h(
+    'div',
+    { class: 'content discover-wrap' },
+    h(
+      'div',
+      { class: 'discover-head' },
+      h(
+        'div',
+        null,
+        h('h2', {}, '发现好论文'),
+        h(
+          'p',
+          { class: 'hint' },
+          '从经典论文出发：经典主线 → 打开即读 → 读懂检查 → 写完沉淀 → 空了分享。',
+        ),
+      ),
+      h(
+        'div',
+        { class: 'seg-group', role: 'radiogroup', 'aria-label': '发现方式' },
+        subBtn('route', '经典主线', 'LLMZeroToHero：11 阶段 · 553 篇中英对照 · 47 篇 ★必读'),
+        subBtn('search', '在线检索', 'arXiv / OpenAlex / Crossref / 中文学术检索'),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'discover-body' },
+      view === 'route' ? renderRoadmap() : renderOnline(),
+    ),
+  )
+}
+
+function renderDeposit() {
+  const d = state.deposit
+  if (!d.loaded && !d.loading && !d.error) {
+    void loadDeposits().then(() => render())
+  }
+  if (!d.loaded) {
+    return h(
+      'div',
+      { class: 'content deposit-wrap' },
+      h(
+        'div',
+        { class: 'deposit-scroll' },
+        h(
+          'div',
+          { class: 'deposit' },
+          h(
+            'div',
+            { class: 'deposit-head' },
+            h('h2', {}, d.error ? '读取沉淀库失败' : '读取沉淀库…'),
+            d.error ? h('p', { class: 'hint' }, d.error) : null,
+            d.error
+              ? h(
+                  'div',
+                  { class: 'empty-actions' },
+                  h(
+                    'button',
+                    {
+                      class: 'primary',
+                      onclick: () => {
+                        d.error = ''
+                        void loadDeposits().then(() => render())
+                      },
+                    },
+                    '重试',
+                  ),
+                )
+              : null,
+          ),
+        ),
+      ),
+    )
+  }
+  const entries = Array.isArray(d.entries) ? d.entries : []
+  const entryIds = new Set(entries.map((entry) => entry.paperId))
+  const readPapers = (state.papers || []).filter((paper) => paper.status === 'read')
+  const pending = readPapers.filter((paper) => !entryIds.has(paper.id))
+  return h(
+    'div',
+    { class: 'content deposit-wrap' },
+    h(
+      'div',
+      { class: 'deposit-scroll' },
+      h(
+        'div',
+        { class: 'deposit' },
+        h(
+          'div',
+          { class: 'deposit-head' },
+          h(
+            'div',
+            { class: 'roadmap-title-row' },
+            h('h2', {}, '沉淀与分享'),
+            h('span', { class: 'spacer' }),
+            h(
+              'button',
+              {
+                class: 'ghost',
+                onclick: () => {
+                  d.loaded = false
+                  void loadDeposits().then(() => render())
+                },
+              },
+              '刷新',
+            ),
+          ),
+          h(
+            'p',
+            { class: 'hint' },
+            '读完写「一句话结论 + 结构化理解」，沉淀会落到 ' +
+              (d.repo || '/root/study/learning/papers') +
+              '；空了直接复制分享稿。',
+          ),
+          h(
+            'div',
+            { class: 'roadmap-stats' },
+            h('span', {}, '已沉淀', h('b', {}, String(entries.length))),
+            h('span', {}, '已读待沉淀', h('b', {}, String(pending.length))),
+            h('span', {}, '已读论文', h('b', {}, String(readPapers.length))),
+          ),
+          d.message ? h('div', { class: 'hint' }, d.message) : null,
+        ),
+        pending.length
+          ? h(
+              'div',
+              { class: 'deposit-section' },
+              h('div', { class: 'deposit-section-title' }, '已读待沉淀（' + pending.length + '）'),
+              ...pending.slice(0, 30).map((paper) =>
+                h(
+                  'div',
+                  { class: 'deposit-pending-row', key: paper.id },
+                  h(
+                    'div',
+                    { class: 'deposit-pending-main' },
+                    h('span', { class: 'deposit-card-title' }, paper.title),
+                    h(
+                      'span',
+                      { class: 'deposit-card-meta' },
+                      (paper.topics && paper.topics[0]) || '未分类',
+                      ' · ',
+                      paper.arxivId || paper.id,
+                    ),
+                  ),
+                  h(
+                    'button',
+                    { class: 'primary-soft', onclick: () => openDepositModal(paper.id) },
+                    '写沉淀',
+                  ),
+                  h('button', { class: 'ghost', onclick: () => openPaper(paper.id) }, '打开'),
+                ),
+              ),
+            )
+          : null,
+        h(
+          'div',
+          { class: 'deposit-section' },
+          h('div', { class: 'deposit-section-title' }, '已沉淀（' + entries.length + '）'),
+          entries.length === 0
+            ? h(
+                'div',
+                { class: 'hint', style: { padding: '10px 2px' } },
+                pending.length
+                  ? '还没有沉淀。从上面「已读待沉淀」挑一篇，写一句话结论就能落库。'
+                  : '还没有沉淀。去「发现」读一篇论文，读完后在阅读器顶栏点「写沉淀」。',
+              )
+            : null,
+          ...entries.map((entry) => {
+            const open = d.expanded.has(entry.paperId)
+            const markdown = d.content[entry.paperId] || ''
+            return h(
+              'div',
+              { class: 'deposit-card', key: entry.paperId },
+              h(
+                'div',
+                { class: 'deposit-card-top' },
+                h(
+                  'button',
+                  {
+                    class: 'link deposit-card-title',
+                    onclick: () => openPaper(entry.paperId),
+                    title: '打开论文',
+                  },
+                  entry.title,
+                ),
+                h('span', { class: 'spacer' }),
+                h(
+                  'span',
+                  { class: 'badge' },
+                  String(entry.updatedAt || entry.depositedAt || '').slice(0, 10),
+                ),
+              ),
+              entry.oneLiner
+                ? h('div', { class: 'deposit-card-oneliner' }, entry.oneLiner)
+                : null,
+              h(
+                'div',
+                { class: 'deposit-card-meta' },
+                (entry.tags || []).slice(0, 6).map((tag) =>
+                  h('span', { class: 'badge', key: tag }, tag),
+                ),
+                h('span', { class: 'hint' }, entry.file || ''),
+              ),
+              h(
+                'div',
+                { class: 'deposit-card-actions' },
+                h(
+                  'button',
+                  {
+                    class: 'primary-soft',
+                    onclick: () =>
+                      copyText(entry.shareDraft || '', '分享稿已复制'),
+                  },
+                  '复制分享稿',
+                ),
+                h('button', { onclick: () => polishShareDraft(entry) }, 'AI 润色分享稿'),
+                h(
+                  'button',
+                  { class: 'ghost', onclick: () => toggleDepositExpanded(entry) },
+                  open ? '收起全文' : '展开全文',
+                ),
+                h(
+                  'button',
+                  { class: 'ghost', onclick: () => openDepositModal(entry.paperId) },
+                  '编辑',
+                ),
+                h(
+                  'button',
+                  { class: 'ghost', onclick: () => openPaper(entry.paperId) },
+                  '打开论文',
+                ),
+                h(
+                  'button',
+                  {
+                    class: 'ghost',
+                    onclick: () =>
+                      triggerDownload(
+                        entry.slug + '.md',
+                        markdown || entry.shareDraft || entry.oneLiner || '',
+                        'text/markdown;charset=utf-8',
+                      ),
+                  },
+                  '下载 Markdown',
+                ),
+                h(
+                  'button',
+                  { class: 'danger', onclick: () => deleteDepositEntry(entry) },
+                  '删除',
+                ),
+              ),
+              open
+                ? markdown
+                  ? h('div', {
+                      class: 'deposit-markdown markdown',
+                      html: renderMarkdown(markdown),
+                    })
+                  : h('div', { class: 'hint' }, '读取沉淀中…')
+                : null,
+            )
+          }),
+        ),
+      ),
+    ),
+  )
+}
+
+function renderDepositModal() {
+  const dm = state.depositModal
+  const field = (key, label, placeholder, rows) =>
+    h(
+      'label',
+      { class: 'deposit-field' },
+      h('span', {}, label),
+      h('textarea', {
+        rows: rows || 3,
+        placeholder,
+        value: dm[key],
+        oninput: (event) => {
+          dm[key] = event.target.value
+        },
+      }),
+    )
+  return h(
+    'div',
+    {
+      class: 'overlay',
+      onclick: (event) => {
+        if (event.target === event.currentTarget) closeDepositModal()
+      },
+    },
+    h(
+      'div',
+      {
+        class: 'modal v2-modal v2-modal-wide deposit-modal',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': '写沉淀',
+      },
+      h(
+        'div',
+        { class: 'modal-head' },
+        h('strong', {}, dm.existing ? '更新沉淀' : '写沉淀到学习仓库'),
+        h('span', { class: 'badge' }, dm.title || dm.paperId),
+        h('span', { class: 'spacer' }),
+        h('button', { type: 'button', disabled: dm.busy, onclick: closeDepositModal }, '关闭'),
+      ),
+      dm.error ? h('div', { class: 'error', role: 'alert' }, dm.error) : null,
+      h(
+        'div',
+        { class: 'deposit-form' },
+        field('oneLiner', '一句话结论（必填）', '这篇论文到底解决了什么、怎么解决、结果如何？', 2),
+        field('problem', '核心问题', '它面对的真实问题 / 现有方法的痛点'),
+        field('method', '方法与关键设计', '核心思路、关键算法、系统设计或实验设计'),
+        field('insight', '我的理解', '用自己的话讲清楚，确认自己真的看懂'),
+        field('reusable', '可复用点（值得分享）', '哪些方法/设计/结论能用到自己的项目或学习里'),
+        field('questions', '还没搞懂的 / 后续问题', '记录卡点，之后回头补'),
+        h(
+          'label',
+          { class: 'deposit-check' },
+          h('input', {
+            type: 'checkbox',
+            checked: dm.markRead,
+            onchange: (event) => {
+              dm.markRead = event.target.checked
+            },
+          }),
+          ' 同时标记为已读',
+        ),
+        h(
+          'label',
+          { class: 'deposit-check' },
+          h('input', {
+            type: 'checkbox',
+            checked: dm.includeStudyNotes,
+            onchange: (event) => {
+              dm.includeStudyNotes = event.target.checked
+            },
+          }),
+          ' 附带工作台里的研读笔记（AI 讲解 / 研读笔记）',
+        ),
+        h(
+          'div',
+          { class: 'hint' },
+          '保存位置：/root/study/learning/papers/notes/；分享稿留空时自动生成。',
+        ),
+      ),
+      h(
+        'div',
+        { class: 'row', style: { marginTop: '12px', justifyContent: 'flex-end' } },
+        h('button', { type: 'button', disabled: dm.busy, onclick: closeDepositModal }, '取消'),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'primary',
+            disabled: dm.busy,
+            onclick: () => void saveDepositModal(),
+          },
+          dm.busy ? '保存中…' : '保存沉淀',
+        ),
+      ),
+    ),
+  )
+}
+
 function renderMain() {
-  const isOnline = state.tab === 'online' || (!state.current && state.online.items.length > 0)
-  const content = isOnline ? renderOnline() : !state.current ? renderEmpty() : renderReader()
-  const showNativeSubbar = NATIVE_READER && state.current && !isOnline && state.tab !== 'compare'
+  const content =
+    state.mode === 'discover'
+      ? renderDiscover()
+      : state.mode === 'deposit'
+        ? renderDeposit()
+        : state.current
+          ? renderReader()
+          : renderEmpty()
+  const showNativeSubbar =
+    NATIVE_READER && state.current && state.mode === 'read' && state.tab !== 'compare'
   return h('section', { class: 'main' }, renderTopbar(), showNativeSubbar ? renderNativeActions() : null, content)
 }
 
@@ -3699,6 +4904,7 @@ function nativeQuickGroup() {
     { class: 'toolbar-group ai-quick-group', role: 'group', 'aria-label': 'AI 导读与提问' },
     action('全文导读', '快速把握研究问题、核心直觉、关键结论与阅读路线（附原文引用）', () => sendQuick(meta ? P.guide(meta) : '请给我一份这篇论文的全文导读与核心总结。', { scope: 'paper' })),
     action('讲解本节', '自适应拆解当前章节的核心思路、公式推导、算法设计与实验论证', () => explainSection(state.sectionId || sectionsOf()[0]?.id)),
+    action('读懂检查', '生成 5 道由浅入深的检查题，对照原文检查是否真的读懂', openComprehensionCheck),
   )
 }
 
@@ -3725,15 +4931,47 @@ function paneButton(kind, label) {
   )
 }
 
+async function removeCurrentPaper() {
+  const meta = state.current && state.current.meta
+  if (!meta) return
+  if (!window.confirm('把这篇文章移出文献库？（PDF 不会删除，只会移入 .trash）')) return
+  const seq = state.openSeq
+  try {
+    await rpc('library.remove', { id: meta.id })
+  } catch (error) {
+    toast('移出失败：' + error.message)
+    return
+  }
+  // 移出仍作用于原论文；只有原打开代次才能关闭阅读器和清空恢复焦点。
+  if (seq === state.openSeq && state.current?.meta.id === meta.id) {
+    state.openSeq += 1
+    abortPaperWork()
+    stopLayoutPoll()
+    stopLogPoll()
+    hideFloating()
+    state.current = null
+    state.doc = null
+    saveSession({ paperId: null })
+  }
+  await loadLibrary()
+  render()
+}
+
 function renderTopbar() {
   const meta = state.current && state.current.meta
   const sections = sectionsOf()
-  const tabs = [
+  const reading = state.mode === 'read' && Boolean(meta)
+  const readerTabs = [
     ['compare', '对照'],
     ['page', '原文页'],
     ['notes', '笔记'],
     ['formulas', '∑ 公式'],
     ...(obsidianEnabled() ? [['card', '卡片']] : []),
+  ]
+  const modeTabs = [
+    ['discover', '发现'],
+    ['read', '精读'],
+    ['deposit', '沉淀'],
   ]
   const notesBadge =
     ((state.annotations && state.annotations.length) || 0) +
@@ -3742,12 +4980,29 @@ function renderTopbar() {
   return h(
     'div',
     { class: 'topbar' },
-    meta ? h('span', { class: 'title', title: meta.title }, meta.title) : h('span', { class: 'title' }, '论文工作台'),
-    meta
+    h('span', { class: 'title', title: reading ? meta.title : '论文工作台' }, reading ? meta.title : '论文工作台'),
+    h(
+      'div',
+      { class: 'tabs mode-tabs', role: 'tablist', 'aria-label': '论文学习闭环' },
+      ...modeTabs.map(([key, label]) =>
+        h(
+          'button',
+          {
+            class: 'tab' + (state.mode === key ? ' active' : ''),
+            'data-mode': key,
+            role: 'tab',
+            'aria-selected': state.mode === key ? 'true' : 'false',
+            onclick: () => setMode(key),
+          },
+          label,
+        ),
+      ),
+    ),
+    reading
       ? h(
           'div',
           { class: 'tabs' },
-          tabs.map(([key, label]) =>
+          readerTabs.map(([key, label]) =>
             h(
               'button',
               {
@@ -3766,96 +5021,62 @@ function renderTopbar() {
       'div',
       { class: 'topbar-actions' },
       paneButton('side', '文献库'),
-      h('button', { class: 'ghost' + (state.layout.outlineOpen ? ' active' : ''), disabled: sections.length === 0, 'data-pane': 'outline', onclick: () => togglePane('outline'), title: '目录（与拖动目录分隔条是同一个开关）' }, '目录'),
-      h(
-        'button',
-        {
-          class: 'ghost' + (meta && state.layout.commentsOpen && commentsDrawerSupported() ? ' active' : ''),
-          disabled: !meta,
-          'data-pane': 'comments',
-          title: meta ? (state.layout.commentsOpen ? '收起右侧批注栏（可拖动左边缘调宽）' : '展开右侧批注与笔记栏') : '打开论文后可用',
-          onclick: () => {
-            if (!meta) return
-            if (!commentsDrawerSupported()) {
-              state.layout.commentsOpen = true
-              saveLayout()
-              switchTab('compare')
-              return
-            }
-            togglePane('comments')
-          },
-        },
-        '批注',
-        notesBadge > 0 ? h('span', { class: 'topbar-badge' }, String(notesBadge)) : null,
-      ),
-      paneButton('chat', '对话'),
-      h('span', { class: 'topbar-sep', 'aria-hidden': 'true' }),
-      meta ? h('button', { class: 'ghost', 'data-act': 'search', disabled: !hostReady(), title: hostReady() ? '文内搜索（Ctrl+F）' : '重启桌面端后可用', onclick: openSearch }, '🔍') : null,
-      h('button', { class: 'ghost', 'data-act': 'global-search', title: '跨论文全库检索', onclick: () => openGlobalSearch() }, '全库检索'),
-      meta ? h('button', { class: 'ghost', 'data-act': 'citation-graph', title: '查看当前论文引文谱系图谱', onclick: () => openGraphModal() }, '引文图谱') : null,
-      h('button', { class: 'ghost', 'data-act': 'citations', title: '引用导出 / BibTeX / RIS / Zotero 导入', onclick: () => openCitationsModal('export') }, '引用'),
-      h(
-        'button',
-        {
-          id: 'ui-theme-toggle',
-          class: 'ghost' + (effectiveUiDark() ? ' active' : ''),
-          'data-act': 'ui-theme',
-          'data-ui-theme': state.uiTheme,
-          'aria-pressed': effectiveUiDark() ? 'true' : 'false',
-          title:
-            '全局界面主题：' +
-            (state.uiTheme === 'system'
-              ? '跟随系统（当前' + (effectiveUiDark() ? '深色' : '浅色') + '）'
-              : state.uiTheme === 'dark'
-                ? '深色'
-                : '浅色') +
-            '（点击一键切换深浅；可在「⚙ 设置」中选跟随系统）',
-          onclick: toggleUiTheme,
-        },
-        effectiveUiDark() ? '🌙' : '☀️',
-      ),
-      h('button', { class: 'ghost', 'data-act': 'dark', title: 'PDF 深色（三档：关/柔和/强）', onclick: cycleDark }, state.dark === 0 ? '◐' : state.dark === 1 ? '◑' : '◒'),
-      h('button', { class: 'ghost', 'data-act': 'trash', disabled: !hostReady(), title: hostReady() ? '回收站' : '重启桌面端后可用', onclick: openTrash }, '🗑'),
-      meta
+      reading
+        ? h('button', { class: 'ghost' + (state.layout.outlineOpen ? ' active' : ''), disabled: sections.length === 0, 'data-pane': 'outline', onclick: () => togglePane('outline'), title: '目录（与拖动目录分隔条是同一个开关）' }, '目录')
+        : null,
+      reading
         ? h(
             'button',
             {
-              class: 'ghost danger-subtle',
-              title: '将当前论文移入回收站（原 PDF 文件不会删除）',
-              onclick: async () => {
-                if (!window.confirm('把这篇文章移出文献库？（PDF 不会删除，只会移入 .trash）')) return
-                const seq = state.openSeq
-                try {
-                  await rpc('library.remove', { id: meta.id })
-                } catch (error) {
-                  toast('移出失败：' + error.message)
+              class: 'ghost' + (state.layout.commentsOpen && commentsDrawerSupported() ? ' active' : ''),
+              'data-pane': 'comments',
+              title: state.layout.commentsOpen ? '收起右侧批注栏（可拖动左边缘调宽）' : '展开右侧批注与笔记栏',
+              onclick: () => {
+                if (!commentsDrawerSupported()) {
+                  state.layout.commentsOpen = true
+                  saveLayout()
+                  switchTab('compare')
                   return
                 }
-                // 移出仍作用于原论文；只有原打开代次才能关闭阅读器和清空恢复焦点。
-                if (seq === state.openSeq && state.current?.meta.id === meta.id) {
-                  state.openSeq += 1
-                  abortPaperWork()
-                  stopLayoutPoll()
-                  stopLogPoll()
-                  hideFloating()
-                  state.current = null
-                  state.doc = null
-                  // 在刷新列表让出控制权前保存，避免覆盖刷新期间新打开的论文。
-                  saveSession({ paperId: null })
-                }
-                await loadLibrary()
-                render()
+                togglePane('comments')
               },
             },
-            '移出',
+            '批注',
+            notesBadge > 0 ? h('span', { class: 'topbar-badge' }, String(notesBadge)) : null,
           )
         : null,
-      h('button', { class: 'ghost', onclick: openSettings, title: '设置与环境自检' }, '⚙'),
+      paneButton('chat', '对话'),
+      h('span', { class: 'topbar-sep', 'aria-hidden': 'true' }),
+      reading
+        ? h('button', { class: 'primary-soft', 'data-act': 'deposit', title: '把这篇论文的结论和收获沉淀到学习仓库', onclick: () => openDepositModal() }, '写沉淀')
+        : null,
+      reading
+        ? h('button', { class: 'ghost', 'data-act': 'read-status', title: '切换当前论文阅读状态（已读 / 未读）', onclick: toggleCurrentRead }, meta.status === 'read' ? '✓ 已读' : '标记已读')
+        : null,
+      h(
+        'details',
+        { class: 'more-tools' },
+        h('summary', { title: '更多工具' }, '更多 ▾'),
+        h(
+          'div',
+          { class: 'more-tools-menu' },
+          reading ? h('button', { 'data-act': 'search', disabled: !hostReady(), title: hostReady() ? '文内搜索（Ctrl+F）' : '重启桌面端后可用', onclick: openSearch, class: 'ghost' }, '文内搜索') : null,
+          h('button', { class: 'ghost', 'data-act': 'global-search', title: '跨论文全库检索', onclick: () => openGlobalSearch() }, '全库检索'),
+          reading ? h('button', { class: 'ghost', 'data-act': 'citation-graph', title: '查看当前论文引文谱系图谱', onclick: () => openGraphModal() }, '引文图谱') : null,
+          h('button', { class: 'ghost', 'data-act': 'citations', title: '引用导出 / BibTeX / RIS / Zotero 导入', onclick: () => openCitationsModal('export') }, '引用导出'),
+          h('button', { class: 'ghost', 'data-act': 'ui-theme', title: '切换界面深浅色', onclick: toggleUiTheme }, effectiveUiDark() ? '切换浅色' : '切换深色'),
+          h('button', { class: 'ghost', 'data-act': 'dark', title: 'PDF 深色（三档：关/柔和/强）', onclick: cycleDark }, 'PDF 深色'),
+          h('button', { class: 'ghost', 'data-act': 'trash', disabled: !hostReady(), title: hostReady() ? '回收站' : '重启桌面端后可用', onclick: openTrash }, '回收站'),
+          reading ? h('button', { class: 'ghost danger-subtle', onclick: removeCurrentPaper, title: '将当前论文移入回收站（原 PDF 文件不会删除）' }, '移出论文') : null,
+          h('button', { class: 'ghost', onclick: openSettings, title: '设置与环境自检' }, '⚙ 设置'),
+        ),
+      ),
     ),
   )
 }
 
 function switchTab(key) {
+  state.mode = 'read'
   if (key !== state.tab) {
     state.pageNavigation += 1
     state.pendingPage = 0
@@ -3888,14 +5109,20 @@ function renderEmpty() {
     h(
       'div',
       { class: 'empty' },
-      h('h2', {}, '论文工作台：对照阅读 + 原生会话'),
+      h('h2', {}, '论文工作台：发现 → 精读 → 沉淀'),
       h(
         'ol',
         {},
-        h('li', {}, '左侧导入本地 PDF，或点「在线检索」按关键词 / arXiv 号 / DOI 找开放获取论文；'),
-        h('li', {}, '打开论文后默认进入「对照」：节标题 + 原文段 + 中文译文连续滚动，目录点击只跳转；'),
-        h('li', {}, '工具栏点「译本节」翻译当前节，「整篇翻译」按文档顺序后台并发推进，「⏸ 暂停翻译」随时暂停；'),
-        h('li', {}, NATIVE_READER ? '右侧是原生 DSH 会话：模型、附件和工具由原生输入框管理；翻译在论文段落下方独立显示。' : '右侧对话流式回答，回答里的页码引用可点开原文页；翻译与对话分别选择模型。'),
+        h('li', {}, '「发现」里从经典主线（LLMZeroToHero 553 篇）或在线检索开始，挑一篇真正想读的论文；'),
+        h('li', {}, '打开后进入「精读」：双 PDF 直接读中英对照，配合全文导读、讲解本节与「读懂检查」；'),
+        h('li', {}, '读完后点「写沉淀」：一句话结论 + 结构化理解 + 可复用点，自动落到学习仓库；'),
+        h('li', {}, '在「沉淀」里复制分享稿、下载 Markdown，空了随时拿出来分享或回顾。'),
+      ),
+      h(
+        'div',
+        { class: 'empty-actions' },
+        h('button', { class: 'primary', onclick: () => setMode('discover') }, '去发现论文'),
+        h('button', { onclick: () => setMode('deposit') }, '打开沉淀库'),
       ),
     ),
   )
@@ -6958,6 +8185,7 @@ function renderNotesPane() {
       { class: 'toolbar', style: { borderBottom: 'none', padding: '0 0 10px' } },
       h('span', { class: 'muted' }, studyNotes.length + ' 篇研读笔记 · ' + (anns.length + highlights.length) + ' 条标注'),
       h('span', { class: 'spacer' }),
+      h('button', { class: 'primary-soft', onclick: () => openDepositModal(), title: '把结论与收获沉淀到学习仓库（/root/study/learning/papers）' }, '写沉淀'),
       h('button', { onclick: () => exportPaperMarkdown(true), title: '导出包含研读笔记、标注与双语对照的 Markdown 文档' }, '导出 Markdown'),
       ...renderAcademicExportButtons(),
       h('button', { onclick: () => exportDbSnapshot([state.current.meta.id]), title: '导出本篇译文/标注/研读笔记便携备份 JSON' }, '导出数据包'),
@@ -9478,7 +10706,7 @@ function renderSettings() {
             state.latestFeed.loaded = false
             await loadHealth()
             if (state.current) await loadDoc(state.current.meta.id).catch(() => {})
-            if (state.tab === 'online') loadLatestFeed(true).catch(() => {})
+            if (state.mode === 'discover' && state.discoverView === 'search') loadLatestFeed(true).catch(() => {})
             render(true)
             toast('设置已保存')
           },
