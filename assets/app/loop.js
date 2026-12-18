@@ -20,7 +20,6 @@ const state = {
     loading: false,
     data: null,
     error: '',
-    scope: 'must',
     query: '',
     expanded: new Set(),
     autoOpened: false,
@@ -702,11 +701,7 @@ function roadmapHTML() {
         <div class="roadmap-head">
           <div>
             <h1>论文路线</h1>
-            <p class="lead">LLMZeroToHero 核心必读 · 按阶段推进；点一篇直接走「导入 → 翻译 → 阅读 → 沉淀」。</p>
-          </div>
-          <div class="seg" role="group" aria-label="路线范围">
-            <button type="button" data-roadmap-scope="must" class="active">★ 必读</button>
-            <button type="button" data-roadmap-scope="all">全部</button>
+            <p class="lead">LLMZeroToHero 核心必读 47 篇 · 按阶段推进；点一篇直接走「导入 → 翻译 → 阅读 → 沉淀」。</p>
           </div>
         </div>
         <div class="search-bar">
@@ -719,13 +714,12 @@ function roadmapHTML() {
     </div>`
 }
 
-function roadmapScopeStats() {
+function roadmapStats() {
   const data = state.roadmap.data
-  const scope = state.roadmap.scope
   const stats = { total: 0, imported: 0, read: 0, reading: 0, translated: 0, deposited: 0 }
   for (const stage of (data && data.stages) || []) {
     for (const paper of stage.papers || []) {
-      if (scope === 'must' && !paper.mustRead) continue
+      if (!paper.mustRead) continue
       stats.total += 1
       if (paper.libraryId) stats.imported += 1
       if (paper.status === 'read') stats.read += 1
@@ -740,11 +734,10 @@ function roadmapScopeStats() {
 function filteredRoadmapStages() {
   const data = state.roadmap.data
   if (!data || !data.available) return []
-  const scope = state.roadmap.scope
   const query = state.roadmap.query.trim().toLowerCase()
   const out = []
   for (const stage of data.stages || []) {
-    let papers = (stage.papers || []).filter((paper) => scope === 'all' || paper.mustRead)
+    let papers = (stage.papers || []).filter((paper) => paper.mustRead)
     if (query) {
       papers = papers.filter((paper) =>
         [paper.title, paper.arxivId, paper.guide, stage.shortTitle, stage.title]
@@ -804,10 +797,6 @@ function renderRoadmap() {
   if (!summary || !list) return
   const rm = state.roadmap
   const data = rm.data
-  const mustBtn = document.querySelector('[data-roadmap-scope="must"]')
-  const allBtn = document.querySelector('[data-roadmap-scope="all"]')
-  if (mustBtn) mustBtn.textContent = data && data.available ? `★ 必读 ${data.mustReadTotal || ''}`.trim() : '★ 必读'
-  if (allBtn) allBtn.textContent = data && data.available ? `全部 ${data.total || ''}`.trim() : '全部'
   if (rm.loading && !data) {
     summary.innerHTML = '<div class="empty-hint">读取论文路线中…</div>'
     list.innerHTML = ''
@@ -827,14 +816,22 @@ function renderRoadmap() {
     list.innerHTML = ''
     return
   }
-  const stats = roadmapScopeStats()
+  const stats = roadmapStats()
   const pct = stats.total ? Math.round((stats.read / stats.total) * 100) : 0
-  const next = data.next && (rm.scope === 'all' || data.next.mustRead) ? data.next : null
+  const mustPapers = (data.stages || []).flatMap((stage) =>
+    (stage.papers || [])
+      .filter((paper) => paper.mustRead)
+      .map((paper) => ({ ...paper, stageTitle: stage.shortTitle })),
+  )
+  const next =
+    mustPapers.find((paper) => paper.status === 'reading') ||
+    mustPapers.find((paper) => paper.status !== 'read') ||
+    null
   const nextBusy = next && state.busy === 'roadmap:' + next.key
   summary.innerHTML = `
     <div class="card rm-summary">
       <div class="rm-summary-top">
-        <strong>${rm.scope === 'must' ? '★ 核心必读路线' : '全部论文清单'}</strong>
+        <strong>★ 核心必读路线</strong>
         <span class="muted">${stats.total} 篇 · 已读 ${stats.read}/${stats.total} · 已入库 ${stats.imported} · 已翻译 ${stats.translated} · 已沉淀 ${stats.deposited}</span>
         <span class="rm-pct">${pct}%</span>
       </div>
@@ -859,7 +856,7 @@ function renderRoadmap() {
   list.innerHTML = stages
     .map((stage) => {
       const scoped = (allStages.find((item) => item.id === stage.id)?.papers || []).filter(
-        (paper) => rm.scope === 'all' || paper.mustRead,
+        (paper) => paper.mustRead,
       )
       const total = scoped.length
       const read = scoped.filter((paper) => paper.status === 'read').length
@@ -908,6 +905,10 @@ async function openRoadmapPaper(key) {
           topic: paper.stageTitle || 'LLMZeroToHero',
         })
         id = value && value.meta && value.meta.id
+        if (id) {
+          const tags = ['LLMZeroToHero', ...(paper.mustRead ? ['★必读'] : [])]
+          await rpc('library.update', { id, patch: { tags } }).catch(() => {})
+        }
       } else {
         const value = await rpc('roadmap.import', { keys: [paper.key] })
         const hit = (value.items || []).find((item) => item.key === paper.key) || (value.items || [])[0]
@@ -1723,18 +1724,10 @@ function render() {
 /* ------------------------------------------------------------ 事件委托 */
 
 document.addEventListener('click', async (event) => {
-  const target = event.target.closest('[data-nav],[data-action],[data-paper-id],[data-kind],[data-discover-mode],[data-roadmap-scope]')
+  const target = event.target.closest('[data-nav],[data-action],[data-paper-id],[data-kind],[data-discover-mode]')
   if (!target) return
   if (target.dataset.nav) {
     await setView(target.dataset.nav)
-    return
-  }
-  if (target.dataset.roadmapScope) {
-    state.roadmap.scope = target.dataset.roadmapScope === 'all' ? 'all' : 'must'
-    document.querySelectorAll('[data-roadmap-scope]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.roadmapScope === state.roadmap.scope)
-    })
-    renderRoadmap()
     return
   }
   if (target.dataset.discoverMode) {
