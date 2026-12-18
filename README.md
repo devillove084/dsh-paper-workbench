@@ -4,19 +4,25 @@
 
 ## 二次开发功能（本仓库）
 
-- **论文路线**：接入 [LLMZeroToHero](https://github.com/devillove084/LLMZeroToHero) 的 11 阶段 / 553 篇中英对照论文（47 篇 ★必读），支持按阶段查看进度、搜索筛选、一键入库（link 模式，不复制 PDF）、入库并阅读。
-- **三步学习闭环**：发现（经典主线 + arXiv/OpenAlex 检索）→ 精读（双 PDF 原文页 / 对照 / 全文导读 / 讲解本节 / 读懂检查）→ 沉淀（一句话结论 + 结构化理解 + 工作台研读笔记 → `/root/study/learning/papers`，自动生成分享稿与索引 `README.md`）。
-- **双栏 PDF 转可读对照**：对「左英右中」双栏 PDF（LLMZeroToHero / BabelDOC），自动拆出单栏英文 `paper.pdf`，并把右栏中文按页与坐标对齐写入工作台译文库；打开即进「对照」视图，无需 OCR 或重新翻译（`lib/dual.js` + `assets/pdf_tool.py dual_split`）。
-- **沉淀库**：支持复制分享稿、AI 润色分享稿、展开全文、下载 Markdown、删除，以及「已读待沉淀」列表。
-- **Agent 工具**：新增 `paper_roadmap`（路线查询/搜索/推荐下一本/按阶段入库）与 `paper_deposit`（读写沉淀）。
+新版默认页面是 `/paper-workbench/loop`（DSH 侧栏「论文工作台」直接打开）：
+
+1. **发现**：arXiv / OpenAlex / Crossref / 中文学术检索，结果里一键「导入并翻译」；
+2. **翻译**：调用 PDFMathTranslate-next（`pdf2zh_next`），产出 中文单语 `pdfnext.zh.mono.pdf` 与 双语 `pdfnext.zh.dual.pdf`；
+3. **阅读**：浏览器原生 PDF 查看器（`<iframe>` + Range 请求），原文 / 中文 / 双语切换，可直接向右侧 DSH 对话提问；
+4. **沉淀**：写「一句话结论 + 核心问题 + 方法 + 我的理解 + 可复用点 + 待弄懂」，落到 `/root/study/learning/papers/notes/`，自动生成分享稿与索引；
+5. **汇总**：按周 / 月把沉淀整理成 Markdown 汇总（模型生成，失败时自动降级为结构化摘要），存到 `/root/study/learning/papers/digests/`。
+
+- 旧版完整工作台仍在 `/paper-workbench/app`（标注、公式、引用、OCR、LLMZeroToHero 经典路线、双栏 PDF 转对照等），新版右上角「旧版」可进入。
+- 保留能力：LLMZeroToHero 路线目录（只作参考清单，不再批量入库）、双栏对照转换（`lib/dual.js`）、`paper_roadmap` / `paper_deposit` agent 工具。
 - **部署修复**：允许非 loopback Host 直连访问；arXiv 下载改走 `export.arxiv.org`；修复 `assets/pdf_tool.py` 自检 f-string 语法错误。
 
 ### 本地数据约定
 
 - 论文工作台数据：`~/.dsh/paper-workbench`（可由 `DSH_PAPER_WORKBENCH_DATA` 覆盖）
-- LLMZeroToHero 仓库：默认 `/root/study/learning/llm-zero-to-hero`（可由 `DSH_LLM_ZERO_TO_HERO_DIR` 覆盖）
-- 路线清单缓存：`<数据目录>/roadmap/llm-zero-to-hero.json`（「刷新路线」重建）
-- 沉淀仓库：默认 `/root/study/learning/papers`（可由 `DSH_PAPER_NOTES_REPO` 覆盖）
+- pdfnext 可执行文件：默认 `/root/.dsh/pdf-translate/venv/bin/pdf2zh_next`（可由 `DSH_PDFNEXT_BIN` 覆盖）
+- pdfnext 模型：`OPENAI_API_KEY` + 默认百炼兼容入口，可由 `DSH_PDFNEXT_BASE_URL` / `DSH_PDFNEXT_MODEL` 覆盖
+- 沉淀与汇总仓库：默认 `/root/study/learning/papers`（可由 `DSH_PAPER_NOTES_REPO` 覆盖）
+- LLMZeroToHero 仓库（旧版路线参考）：默认 `/root/study/learning/llm-zero-to-hero`
 
 ---
 

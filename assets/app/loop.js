@@ -137,6 +137,10 @@ function renderMarkdown(text) {
   return html
 }
 
+function stripFrontMatter(text) {
+  return String(text || '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '')
+}
+
 /* ------------------------------------------------------------ 数据加载 */
 
 async function loadLibrary(force = false) {
@@ -774,7 +778,7 @@ function renderDepositDetail() {
         <button type="button" class="btn danger sm" data-action="deposit-delete">删除</button>
       </div>
     </div>
-    <div class="card markdown">${renderMarkdown(d.markdown || '')}</div>`
+    <div class="card markdown">${renderMarkdown(stripFrontMatter(d.markdown || ''))}</div>`
 }
 
 async function loadDepositDetail(paperId) {
