@@ -271,6 +271,58 @@ const VIEWS = [
   ['digest', '汇总'],
 ]
 
+const PRESET_PROMPTS = [
+  {
+    id: 'overview',
+    label: '全文导读',
+    desc: '3 句话概括 + 分章节阅读路线',
+    prompt:
+      '请对这个论文做一次全文导读：先用 3 句话概括研究问题、核心方法和关键结论，再给出分章节的阅读路线与重点；关键结论请标注页码。',
+  },
+  {
+    id: 'contributions',
+    label: '核心贡献',
+    desc: '最重要的 3–5 个贡献与证据',
+    prompt:
+      '这篇论文最重要的 3–5 个贡献是什么？每个贡献分别对应哪部分方法或实验证据？请用简洁中文列出。',
+  },
+  {
+    id: 'method',
+    label: '方法拆解',
+    desc: '输入输出、关键模块、公式与动机',
+    prompt:
+      '请拆解这篇论文的方法设计：输入输出、关键模块、公式含义与设计动机，尽量用我能复述的方式讲清楚。',
+  },
+  {
+    id: 'experiments',
+    label: '实验结论',
+    desc: '主要结果、消融与证据强度',
+    prompt:
+      '总结这篇论文的实验设置、主要结果与消融结论；指出哪些结论证据充分、哪些还需要进一步验证。',
+  },
+  {
+    id: 'limits',
+    label: '局限改进',
+    desc: '局限性、改进方向与可迁移点',
+    prompt:
+      '这篇论文的局限性是什么？有哪些可能的改进方向，或者可以迁移到其他场景的点？',
+  },
+  {
+    id: 'check',
+    label: '读懂检查',
+    desc: '出 5 道检查题，答完再点评',
+    prompt:
+      '请针对这篇论文出 5 道由浅入深的检查题（先只出题，不给答案）；等我回答后再逐题点评，指出我哪里还没真正读懂。',
+  },
+  {
+    id: 'deposit',
+    label: '沉淀草稿',
+    desc: '按沉淀模板生成笔记草稿',
+    prompt:
+      '请按以下模板输出一段可直接粘贴到「写沉淀」的中文 Markdown：\n## 一句话结论\n## 核心问题\n## 方法与关键设计\n## 我的理解\n## 可复用点\n## 还没搞懂的问题\n每节 1–3 句，具体、准确、不要空话。',
+  },
+]
+
 function renderNav() {
   const nav = $('#nav')
   if (!nav) return
@@ -702,9 +754,18 @@ function updateReaderHead() {
       </div>
     </div>
     <div class="reader-sub">${meta ? esc(meta) : '<span class="muted">（无更多元信息）</span>'}</div>
-    <div class="ask-row">
-      <input id="ask-input" type="text" placeholder="问 AI 关于这篇论文（发送到右侧对话）…" />
-      <button type="button" class="btn" data-action="ask">问 AI</button>
+    <div class="ai-bar">
+      <span class="ai-label">AI 精读</span>
+      <div class="ai-chips">
+        ${PRESET_PROMPTS.map(
+          (preset) =>
+            `<button type="button" class="ai-chip" data-action="ask-preset" data-preset="${preset.id}" title="${esc(preset.desc)}">${esc(preset.label)}</button>`,
+        ).join('')}
+      </div>
+      <div class="ask-row">
+        <input id="ask-input" type="text" placeholder="自定义问题…" />
+        <button type="button" class="btn sm" data-action="ask">发送</button>
+      </div>
     </div>`
 }
 
@@ -854,32 +915,55 @@ async function startTranslation(id, force = false) {
   }
 }
 
-function sendAsk() {
-  const input = $('#ask-input')
+function askAI(text, { source = 'custom' } = {}) {
   const paper = currentPaper()
-  const text = String((input && input.value) || '').trim()
   if (!paper) {
     toast('先选择一篇论文')
     return
   }
-  if (!text) return
+  const body = String(text || '').trim()
+  if (!body) {
+    toast('请输入问题，或点上面的预设按钮')
+    return
+  }
   if (!NATIVE) {
     toast('请在 DSH 面板中打开，右侧对话可直接提问')
     return
   }
+  // 先同步 reader-state，避免宿主因错过初始状态而报「阅读中的论文已切换」
+  postReaderState(paper)
+  const fullPrompt = `请基于这篇论文《${paper.title || paper.id}》的原文：\n${body}`
   const requestId = 'req-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
-  postNative('paper-ask', {
-    requestId,
-    text,
-    scope: 'paper',
-    paperId: paper.id,
-    page: 1,
-    sectionId: null,
-    blockId: null,
-    revision: null,
-  })
+  setTimeout(() => {
+    postNative('paper-ask', {
+      requestId,
+      text: fullPrompt,
+      scope: 'paper',
+      paperId: paper.id,
+      page: 1,
+      sectionId: null,
+      blockId: null,
+      revision: null,
+    })
+  }, 220)
+  toast(source === 'preset' ? '已发送 AI 精读请求' : '已发送到右侧 AI 对话')
+}
+
+function sendAsk() {
+  const input = $('#ask-input')
+  const text = String((input && input.value) || '').trim()
+  if (!text) {
+    toast('请输入问题，或点上面的预设按钮')
+    return
+  }
+  askAI(text, { source: 'custom' })
   if (input) input.value = ''
-  toast('已发送到右侧 AI 对话')
+}
+
+function sendPreset(id) {
+  const preset = PRESET_PROMPTS.find((item) => item.id === id)
+  if (!preset) return
+  askAI(preset.prompt, { source: 'preset' })
 }
 
 /* ------------------------------------------------------------ 沉淀 */
@@ -1356,6 +1440,7 @@ document.addEventListener('click', async (event) => {
   } else if (action === 'write-deposit') {
     openDepositModal(target.dataset.paperId || state.selectedPaperId || '')
   } else if (action === 'ask') sendAsk()
+  else if (action === 'ask-preset') sendPreset(target.dataset.preset)
   else if (action === 'deposit-select') await selectDeposit(target.dataset.id)
   else if (action === 'deposit-edit') openDepositModal(state.deposits.selectedId)
   else if (action === 'deposit-copy') {
