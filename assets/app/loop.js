@@ -90,6 +90,76 @@ function postReaderState(paper) {
   })
 }
 
+const HOST_THEME_VARS = [
+  '--dsw-alias-bg-base',
+  '--dsw-alias-bg-layer-1',
+  '--dsw-alias-bg-layer-2',
+  '--dsw-alias-bg-layer-3',
+  '--dsw-alias-bg-overlay',
+  '--dsw-alias-card-fill',
+  '--dsw-alias-card-fill-hover',
+  '--dsw-alias-interactive-bg-hover',
+  '--dsw-alias-interactive-bg-active',
+  '--dsw-alias-border-l1',
+  '--dsw-alias-border-l2',
+  '--dsw-alias-border-l3',
+  '--dsw-alias-border-l4',
+  '--dsw-alias-label-primary',
+  '--dsw-alias-label-secondary',
+  '--dsw-alias-label-tertiary',
+  '--dsw-alias-label-caption',
+  '--dsw-alias-button-primary-fill',
+  '--dsw-alias-button-primary-hover',
+  '--dsw-alias-button-ghost-active-fill',
+  '--dsw-alias-brand-primary',
+  '--dsw-alias-brand-text',
+  '--dsw-alias-label-primary-inverted',
+  '--dsw-alias-state-success-primary',
+  '--dsw-alias-state-error-primary',
+  '--dsw-alias-state-warning-primary',
+  '--dsw-alias-bg-mask-1',
+  '--dsw-shadow-lv1',
+  '--dsw-font-family',
+  '--dsw-radius-sm',
+  '--dsw-radius-md',
+  '--dsw-radius-lg',
+]
+
+/** 把 DSH 宿主的主题令牌同步进 iframe，保持配色/字体/圆角与整体界面一致。 */
+function installHostTheme() {
+  if (!NATIVE) return
+  let parentDoc
+  let parentWin
+  try {
+    parentDoc = window.parent.document
+    parentWin = window.parent
+  } catch {
+    return
+  }
+  const apply = () => {
+    try {
+      const cs = parentWin.getComputedStyle(parentDoc.body)
+      const style = document.documentElement.style
+      for (const name of HOST_THEME_VARS) {
+        const value = cs.getPropertyValue(name).trim()
+        if (value) style.setProperty(name, value)
+      }
+      document.documentElement.classList.add('host-sync')
+    } catch {
+      /* 宿主主题读取失败时退回本地变量 */
+    }
+  }
+  apply()
+  try {
+    const observer = new MutationObserver(apply)
+    observer.observe(parentDoc.documentElement, { attributes: true })
+    if (parentDoc.body) observer.observe(parentDoc.body, { attributes: true })
+    window.addEventListener('focus', apply)
+  } catch {
+    /* ignore */
+  }
+}
+
 function pdfUrl(id, kind) {
   return `/paper-workbench/api/pdf?id=${encodeURIComponent(id)}&kind=${encodeURIComponent(kind)}`
 }
@@ -1355,6 +1425,7 @@ document.addEventListener('keydown', (event) => {
 /* ------------------------------------------------------------ 启动 */
 
 async function boot() {
+  installHostTheme()
   await loadLibrary()
   if (state.papers.length > 0) {
     state.view = 'read'
