@@ -6,7 +6,7 @@
 
 新版默认页面是 `/paper-workbench/loop`（DSH 侧栏「论文工作台」直接打开）：
 
-1. **发现**：arXiv / OpenAlex / Crossref / 中文学术检索，结果里一键「导入并翻译」；
+1. **发现**：Hugging Face Daily Papers 每日热门（按社区点赞排序，可切换日期，经 `hf-mirror.com`）+ arXiv / OpenAlex / Crossref / 中文学术检索，结果里一键「导入并翻译」；
 2. **翻译**：调用 PDFMathTranslate-next（`pdf2zh_next`），产出 中文单语 `pdfnext.zh.mono.pdf` 与 双语 `pdfnext.zh.dual.pdf`；
 3. **阅读**：浏览器原生 PDF 查看器（`<iframe>` + Range 请求），原文 / 中文 / 双语切换，可直接向右侧 DSH 对话提问；
 4. **沉淀**：写「一句话结论 + 核心问题 + 方法 + 我的理解 + 可复用点 + 待弄懂」，落到 `/root/study/learning/papers/notes/`，自动生成分享稿与索引；

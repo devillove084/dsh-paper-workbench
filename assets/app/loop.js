@@ -13,6 +13,7 @@ const state = {
   readBuilt: false,
   lastPdfSrc: '',
   search: { q: '', source: 'both', items: [], loading: false, error: '', queried: false },
+  daily: { loaded: false, loading: false, date: '', items: [], error: '', mode: 'daily' },
   discoverBuilt: false,
   deposits: { loaded: false, loading: false, entries: [], repo: '', selectedId: '', markdown: '', error: '' },
   digests: { loaded: false, loading: false, entries: [], selectedId: '', markdown: '', generating: '', error: '' },
@@ -248,25 +249,40 @@ function discoverHTML() {
       <div class="discover-inner">
         <div>
           <h1>发现论文</h1>
-          <p class="lead">搜索 arXiv / OpenAlex / Crossref / 中文学术，导入后用 pdfnext 翻译，再进入阅读。</p>
+          <p class="lead">先看每天的热门论文，或搜索 arXiv / OpenAlex / Crossref / 中文学术；导入后用 pdfnext 翻译再阅读。</p>
         </div>
-        <div class="search-bar">
-          <input id="search-input" type="search" placeholder="输入关键词、arXiv ID 或 DOI，例如：PagedAttention / 2309.06180" value="${esc(state.search.q)}" />
-          <select id="search-source" aria-label="检索源">
-            ${[
-              ['both', 'arXiv + OpenAlex'],
-              ['all', '全源聚合（5 源）'],
-              ['arxiv', '仅 arXiv'],
-              ['openalex', '仅 OpenAlex'],
-              ['crossref', 'Crossref'],
-              ['cn', '中文学术 / 知网'],
-            ]
-              .map(([value, label]) => `<option value="${value}" ${state.search.source === value ? 'selected' : ''}>${label}</option>`)
-              .join('')}
-          </select>
-          <button type="button" class="btn primary" data-action="search" ${state.search.loading ? 'disabled' : ''}>${state.search.loading ? '搜索中…' : '搜索'}</button>
+        <div class="seg" role="group" aria-label="发现方式">
+          <button type="button" data-discover-mode="daily" class="${state.daily.mode === 'daily' ? 'active' : ''}">今日热门</button>
+          <button type="button" data-discover-mode="search" class="${state.daily.mode === 'search' ? 'active' : ''}">搜索论文</button>
         </div>
-        <div id="search-results" class="result-list"></div>
+        <div id="daily-panel">
+          <div class="search-bar daily-bar">
+            <input id="daily-date" type="date" value="${esc(state.daily.date || '')}" aria-label="日期" />
+            <button type="button" class="btn sm" data-action="daily-load">查看这一天</button>
+            <button type="button" class="btn ghost sm" data-action="daily-today">最近一天</button>
+            <span id="daily-meta" class="muted"></span>
+          </div>
+          <div id="daily-list" class="result-list"></div>
+        </div>
+        <div id="search-panel" hidden>
+          <div class="search-bar">
+            <input id="search-input" type="search" placeholder="输入关键词、arXiv ID 或 DOI，例如：PagedAttention / 2309.06180" value="${esc(state.search.q)}" />
+            <select id="search-source" aria-label="检索源">
+              ${[
+                ['both', 'arXiv + OpenAlex'],
+                ['all', '全源聚合（5 源）'],
+                ['arxiv', '仅 arXiv'],
+                ['openalex', '仅 OpenAlex'],
+                ['crossref', 'Crossref'],
+                ['cn', '中文学术 / 知网'],
+              ]
+                .map(([value, label]) => `<option value="${value}" ${state.search.source === value ? 'selected' : ''}>${label}</option>`)
+                .join('')}
+            </select>
+            <button type="button" class="btn primary" data-action="search" ${state.search.loading ? 'disabled' : ''}>${state.search.loading ? '搜索中…' : '搜索'}</button>
+          </div>
+          <div id="search-results" class="result-list"></div>
+        </div>
         <div class="muted">经典书单参考：<a href="https://github.com/devillove084/LLMZeroToHero" target="_blank" rel="noreferrer">LLMZeroToHero · AI Infra 论文路线 ↗</a></p></div>
       </div>
     </div>
@@ -283,6 +299,104 @@ function findLibraryMatch(item) {
   const title = norm(item.title)
   if (!title) return null
   return state.papers.find((paper) => norm(paper.title) === title) || null
+}
+
+function setDiscoverMode(mode) {
+  state.daily.mode = mode === 'search' ? 'search' : 'daily'
+  const dailyPanel = $('#daily-panel')
+  const searchPanel = $('#search-panel')
+  if (dailyPanel) dailyPanel.hidden = state.daily.mode !== 'daily'
+  if (searchPanel) searchPanel.hidden = state.daily.mode !== 'search'
+  document.querySelectorAll('[data-discover-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.discoverMode === state.daily.mode)
+  })
+  if (state.daily.mode === 'daily' && !state.daily.loaded && !state.daily.loading) {
+    void loadDaily()
+  }
+}
+
+async function loadDaily(date) {
+  const d = state.daily
+  if (d.loading) return
+  d.loading = true
+  d.error = ''
+  renderDaily()
+  try {
+    const value = await rpc('daily.papers', date ? { date } : {})
+    d.date = value.date || ''
+    d.items = Array.isArray(value.items) ? value.items : []
+    d.loaded = true
+    const input = $('#daily-date')
+    if (input && d.date) input.value = d.date
+  } catch (error) {
+    d.error = error.message || String(error)
+  } finally {
+    d.loading = false
+    renderDaily()
+  }
+}
+
+function renderDaily() {
+  const box = $('#daily-list')
+  if (!box) return
+  const d = state.daily
+  const meta = $('#daily-meta')
+  if (meta) {
+    meta.textContent = d.loading
+      ? '读取 Hugging Face Daily Papers…'
+      : d.date
+        ? `${d.date} · ${d.items.length} 篇 · 按社区点赞排序`
+        : ''
+  }
+  if (d.error) {
+    box.innerHTML = `<div class="empty-hint">读取热门论文失败：${esc(d.error)}</div>`
+    return
+  }
+  if (d.loading && d.items.length === 0) {
+    box.innerHTML = '<div class="empty-hint">读取今日热门论文…</div>'
+    return
+  }
+  if (d.items.length === 0) {
+    box.innerHTML = '<div class="empty-hint">这一天没有热门论文数据，换个日期试试</div>'
+    return
+  }
+  box.innerHTML = d.items
+    .map((item, index) => {
+      const hit = findLibraryMatch(item)
+      const busy = state.busy === 'import-daily:' + index
+      const authorList = item.authors || []
+      const authors =
+        authorList.slice(0, 4).join(', ') + (authorList.length > 4 ? ' 等' : '')
+      const metaBits = [
+        `<span class="pill hot">🔥 ${item.upvotes || 0}</span>`,
+        item.comments ? `<span class="pill">💬 ${item.comments}</span>` : '',
+        item.year ? `<span>${esc(item.year)}</span>` : '',
+        item.organization ? `<span>${esc(item.organization)}</span>` : '',
+        authors ? `<span>${esc(authors)}</span>` : '',
+      ]
+        .filter(Boolean)
+        .join('')
+      const summary = item.aiSummary || item.abstract || ''
+      const actions = hit
+        ? `<button type="button" class="btn primary" data-action="open-paper" data-paper-id="${esc(hit.id)}">打开</button>`
+        : `<button type="button" class="btn primary" data-action="import-daily" data-index="${index}" ${!item.pdfUrl || busy ? 'disabled' : ''}>${busy ? '导入中…' : item.pdfUrl ? '导入并翻译' : '无开放 PDF'}</button>`
+      const links = [
+        item.hfUrl
+          ? `<a class="btn ghost sm" href="${esc(item.hfUrl)}" target="_blank" rel="noreferrer">HF 讨论 ↗</a>`
+          : '',
+        item.arxivId
+          ? `<a class="btn ghost sm" href="${esc(item.absUrl)}" target="_blank" rel="noreferrer">arXiv ↗</a>`
+          : '',
+      ].join('')
+      return `
+        <div class="result-card">
+          <div class="result-title"><span class="rank">#${index + 1}</span> ${esc(item.title)}</div>
+          <div class="result-meta">${metaBits}</div>
+          ${summary ? `<div class="result-abs">${esc(summary)}</div>` : ''}
+          <div class="result-actions">${actions}${links}</div>
+        </div>`
+    })
+    .join('')
 }
 
 function renderSearchResults() {
@@ -370,16 +484,16 @@ async function doSearch() {
   }
 }
 
-async function importSearchItem(index) {
+async function importPaperItem(item, busyKey) {
   if (state.busy) return
-  const item = state.search.items[index]
   if (!item) return
   if (!item.pdfUrl) {
     toast('这条结果没有开放获取 PDF')
     return
   }
-  state.busy = 'import:' + index
-  renderSearchResults()
+  state.busy = busyKey
+  if (busyKey.startsWith('import-daily:')) renderDaily()
+  else renderSearchResults()
   try {
     const value = await rpc('search.import', { item })
     const id = value.meta && value.meta.id
@@ -396,8 +510,17 @@ async function importSearchItem(index) {
   } catch (error) {
     state.busy = ''
     toast('导入失败：' + error.message)
-    renderSearchResults()
+    if (busyKey.startsWith('import-daily:')) renderDaily()
+    else renderSearchResults()
   }
+}
+
+async function importSearchItem(index) {
+  await importPaperItem(state.search.items[index], 'import:' + index)
+}
+
+async function importDailyItem(index) {
+  await importPaperItem(state.daily.items[index], 'import-daily:' + index)
 }
 
 /* ------------------------------------------------------------ 阅读 */
@@ -1097,6 +1220,8 @@ function render() {
       view.innerHTML = discoverHTML()
       state.discoverBuilt = true
     }
+    setDiscoverMode(state.daily.mode)
+    renderDaily()
     renderSearchResults()
     return
   }
@@ -1127,10 +1252,14 @@ function render() {
 /* ------------------------------------------------------------ 事件委托 */
 
 document.addEventListener('click', async (event) => {
-  const target = event.target.closest('[data-nav],[data-action],[data-paper-id],[data-kind]')
+  const target = event.target.closest('[data-nav],[data-action],[data-paper-id],[data-kind],[data-discover-mode]')
   if (!target) return
   if (target.dataset.nav) {
     await setView(target.dataset.nav)
+    return
+  }
+  if (target.dataset.discoverMode) {
+    setDiscoverMode(target.dataset.discoverMode)
     return
   }
   if (target.dataset.kind) {
@@ -1146,6 +1275,9 @@ document.addEventListener('click', async (event) => {
   if (!action) return
   if (action === 'search') await doSearch()
   else if (action === 'import') await importSearchItem(Number(target.dataset.index))
+  else if (action === 'import-daily') await importDailyItem(Number(target.dataset.index))
+  else if (action === 'daily-load') await loadDaily(($('#daily-date') && $('#daily-date').value) || '')
+  else if (action === 'daily-today') await loadDaily('')
   else if (action === 'open-paper') {
     await setView('read')
     await selectPaper(target.dataset.paperId)

@@ -107,6 +107,10 @@ a:hover { text-decoration: underline; }
 .search-bar select {
   border: 1px solid var(--line-strong); background: var(--panel); border-radius: 10px; padding: 0 10px;
 }
+.search-bar input[type="date"] {
+  border: 1px solid var(--line-strong); background: var(--panel); border-radius: 10px;
+  padding: 7px 10px; font-size: 12.5px;
+}
 .result-list { display: flex; flex-direction: column; gap: 10px; }
 .result-card {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
@@ -121,6 +125,8 @@ a:hover { text-decoration: underline; }
 }
 .pill.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .pill.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.pill.hot { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); font-weight: 600; }
+.rank { color: var(--muted); font-weight: 600; margin-right: 2px; }
 .empty-hint { padding: 26px 10px; text-align: center; color: var(--muted); font-size: 12.5px; }
 
 /* ---------- 阅读 ---------- */
