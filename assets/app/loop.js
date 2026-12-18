@@ -15,6 +15,17 @@ const state = {
   search: { q: '', source: 'both', items: [], loading: false, error: '', queried: false },
   daily: { loaded: false, loading: false, date: '', items: [], error: '', mode: 'daily' },
   discoverBuilt: false,
+  roadmap: {
+    loaded: false,
+    loading: false,
+    data: null,
+    error: '',
+    scope: 'must',
+    query: '',
+    expanded: new Set(),
+    autoOpened: false,
+  },
+  roadmapBuilt: false,
   deposits: { loaded: false, loading: false, entries: [], repo: '', selectedId: '', markdown: '', error: '' },
   digests: { loaded: false, loading: false, entries: [], selectedId: '', markdown: '', generating: '', error: '' },
   modal: null,
@@ -266,6 +277,7 @@ function currentPaper() {
 
 const VIEWS = [
   ['discover', '发现'],
+  ['roadmap', '路线'],
   ['read', '阅读'],
   ['deposit', '沉淀'],
   ['digest', '汇总'],
@@ -333,8 +345,10 @@ function renderNav() {
 }
 
 async function setView(view) {
-  state.view = ['discover', 'read', 'deposit', 'digest'].includes(view) ? view : 'discover'
-  if (state.view === 'read') {
+  state.view = ['discover', 'roadmap', 'read', 'deposit', 'digest'].includes(view) ? view : 'discover'
+  if (state.view === 'roadmap') {
+    await loadRoadmap(true)
+  } else if (state.view === 'read') {
     await loadLibrary()
     if (!state.selectedPaperId && state.papers.length > 0) {
       state.selectedPaperId = state.papers[0].id
@@ -405,7 +419,7 @@ function discoverHTML() {
           </div>
           <div id="search-results" class="result-list"></div>
         </div>
-        <div class="muted">经典书单参考：<a href="https://github.com/devillove084/LLMZeroToHero" target="_blank" rel="noreferrer">LLMZeroToHero · AI Infra 论文路线 ↗</a></p></div>
+        <div class="muted">经典书单参考：<a href="https://github.com/devillove084/LLMZeroToHero" target="_blank" rel="noreferrer">LLMZeroToHero · AI Infra 论文路线 ↗</a> · <button type="button" class="link-like" data-nav="roadmap">打开 ★ 必读路线 →</button></div>
       </div>
     </div>
   `
@@ -645,6 +659,293 @@ async function importDailyItem(index) {
   await importPaperItem(state.daily.items[index], 'import-daily:' + index)
 }
 
+/* ------------------------------------------------------------ 路线 */
+
+async function loadRoadmap(force = false) {
+  const rm = state.roadmap
+  if ((rm.loaded && !force) || rm.loading) return
+  rm.loading = true
+  rm.error = ''
+  try {
+    const data = await rpc('roadmap.get')
+    rm.data = data
+    rm.loaded = Boolean(data && data.available)
+    if (data && data.available && !rm.autoOpened) {
+      rm.autoOpened = true
+      const nextKey = data.next && data.next.key
+      const focus = (data.stages || []).find((stage) =>
+        (stage.papers || []).some((paper) => paper.mustRead && paper.key === nextKey),
+      )
+      if (focus) rm.expanded.add(focus.id)
+    }
+  } catch (error) {
+    rm.error = error.message || String(error)
+  } finally {
+    rm.loading = false
+  }
+}
+
+function findRoadmapPaper(key) {
+  const data = state.roadmap.data
+  if (!data || !data.available) return null
+  for (const stage of data.stages || []) {
+    const hit = (stage.papers || []).find((paper) => paper.key === key)
+    if (hit) return { ...hit, stageId: stage.id, stageTitle: stage.shortTitle || stage.title }
+  }
+  return null
+}
+
+function roadmapHTML() {
+  return `
+    <div class="discover roadmap">
+      <div class="discover-inner roadmap-inner">
+        <div class="roadmap-head">
+          <div>
+            <h1>论文路线</h1>
+            <p class="lead">LLMZeroToHero 核心必读 · 按阶段推进；点一篇直接走「导入 → 翻译 → 阅读 → 沉淀」。</p>
+          </div>
+          <div class="seg" role="group" aria-label="路线范围">
+            <button type="button" data-roadmap-scope="must" class="active">★ 必读</button>
+            <button type="button" data-roadmap-scope="all">全部</button>
+          </div>
+        </div>
+        <div class="search-bar">
+          <input id="roadmap-search" type="search" placeholder="筛选标题 / arXiv / 导读…" value="${esc(state.roadmap.query)}" />
+          <button type="button" class="btn ghost sm" data-action="roadmap-reload">刷新</button>
+        </div>
+        <div id="roadmap-summary"></div>
+        <div id="roadmap-list" class="rm-list"></div>
+      </div>
+    </div>`
+}
+
+function roadmapScopeStats() {
+  const data = state.roadmap.data
+  const scope = state.roadmap.scope
+  const stats = { total: 0, imported: 0, read: 0, reading: 0, translated: 0, deposited: 0 }
+  for (const stage of (data && data.stages) || []) {
+    for (const paper of stage.papers || []) {
+      if (scope === 'must' && !paper.mustRead) continue
+      stats.total += 1
+      if (paper.libraryId) stats.imported += 1
+      if (paper.status === 'read') stats.read += 1
+      if (paper.status === 'reading') stats.reading += 1
+      if (paper.translated || paper.converted) stats.translated += 1
+      if (paper.deposited) stats.deposited += 1
+    }
+  }
+  return stats
+}
+
+function filteredRoadmapStages() {
+  const data = state.roadmap.data
+  if (!data || !data.available) return []
+  const scope = state.roadmap.scope
+  const query = state.roadmap.query.trim().toLowerCase()
+  const out = []
+  for (const stage of data.stages || []) {
+    let papers = (stage.papers || []).filter((paper) => scope === 'all' || paper.mustRead)
+    if (query) {
+      papers = papers.filter((paper) =>
+        [paper.title, paper.arxivId, paper.guide, stage.shortTitle, stage.title]
+          .join(' ')
+          .toLowerCase()
+          .includes(query),
+      )
+    }
+    if (papers.length === 0) continue
+    out.push({ ...stage, papers })
+  }
+  return out
+}
+
+function roadmapStatusMeta(paper) {
+  if (!paper.libraryId) return { text: '未入库', cls: 'none' }
+  if (paper.status === 'read') return { text: '已读', cls: 'read' }
+  if (paper.status === 'reading') return { text: '阅读中', cls: 'reading' }
+  return { text: '已入库', cls: 'unread' }
+}
+
+function roadmapRowHTML(paper) {
+  const st = roadmapStatusMeta(paper)
+  const busy = state.busy === 'roadmap:' + paper.key
+  const title = paper.url
+    ? `<a class="rm-title" href="${esc(paper.url)}" target="_blank" rel="noreferrer">${esc(paper.title)}</a>`
+    : `<span class="rm-title">${esc(paper.title)}</span>`
+  const badges = [
+    paper.translated || paper.converted ? '<span class="pill ok">已翻译</span>' : '',
+    paper.deposited ? '<span class="pill ok">已沉淀</span>' : '',
+  ].join('')
+  const openLabel = busy ? '处理中…' : paper.libraryId ? '打开' : paper.arxivId ? '导入并翻译' : '导入本地'
+  return `
+    <div class="rm-row${paper.status === 'read' ? ' is-read' : ''}">
+      <div class="rm-row-main">
+        <div class="rm-row-title">
+          ${paper.mustRead ? '<span class="rm-star" title="★ 必读">★</span>' : ''}
+          ${title}
+        </div>
+        <div class="rm-meta">
+          ${paper.arxivId ? `<span class="pill">arXiv:${esc(paper.arxivId)}</span>` : '<span class="pill">本地 PDF</span>'}
+          ${paper.guide ? `<span class="rm-guide">${esc(paper.guide)}</span>` : ''}
+        </div>
+      </div>
+      <div class="rm-row-actions">
+        ${badges}
+        <span class="rm-status ${st.cls}">${st.text}</span>
+        <button type="button" class="btn ${paper.libraryId ? 'soft' : 'primary'} sm" data-action="roadmap-open" data-key="${esc(paper.key)}" ${busy ? 'disabled' : ''}>${openLabel}</button>
+        ${paper.libraryId ? `<button type="button" class="btn ghost sm" data-action="roadmap-read" data-lib="${esc(paper.libraryId)}" data-next="${paper.status === 'read' ? 'unread' : 'read'}">${paper.status === 'read' ? '标回未读' : '标记已读'}</button>` : ''}
+      </div>
+    </div>`
+}
+
+function renderRoadmap() {
+  const summary = $('#roadmap-summary')
+  const list = $('#roadmap-list')
+  if (!summary || !list) return
+  const rm = state.roadmap
+  const data = rm.data
+  const mustBtn = document.querySelector('[data-roadmap-scope="must"]')
+  const allBtn = document.querySelector('[data-roadmap-scope="all"]')
+  if (mustBtn) mustBtn.textContent = data && data.available ? `★ 必读 ${data.mustReadTotal || ''}`.trim() : '★ 必读'
+  if (allBtn) allBtn.textContent = data && data.available ? `全部 ${data.total || ''}`.trim() : '全部'
+  if (rm.loading && !data) {
+    summary.innerHTML = '<div class="empty-hint">读取论文路线中…</div>'
+    list.innerHTML = ''
+    return
+  }
+  if (rm.error && !data) {
+    summary.innerHTML = `<div class="empty-hint">读取路线失败：${esc(rm.error)}</div>`
+    list.innerHTML = ''
+    return
+  }
+  if (!data || !data.available) {
+    summary.innerHTML = `
+      <div class="card">
+        <h2>还没有路线清单</h2>
+        <p class="muted">${esc((data && data.hint) || rm.error || '请刷新路线')}</p>
+      </div>`
+    list.innerHTML = ''
+    return
+  }
+  const stats = roadmapScopeStats()
+  const pct = stats.total ? Math.round((stats.read / stats.total) * 100) : 0
+  const next = data.next && (rm.scope === 'all' || data.next.mustRead) ? data.next : null
+  const nextBusy = next && state.busy === 'roadmap:' + next.key
+  summary.innerHTML = `
+    <div class="card rm-summary">
+      <div class="rm-summary-top">
+        <strong>${rm.scope === 'must' ? '★ 核心必读路线' : '全部论文清单'}</strong>
+        <span class="muted">${stats.total} 篇 · 已读 ${stats.read}/${stats.total} · 已入库 ${stats.imported} · 已翻译 ${stats.translated} · 已沉淀 ${stats.deposited}</span>
+        <span class="rm-pct">${pct}%</span>
+      </div>
+      <div class="rm-bar"><span style="width:${pct}%"></span></div>
+      ${next ? `
+        <div class="rm-next">
+          <div class="rm-next-main">
+            <div class="muted">${next.status === 'reading' ? '继续阅读' : '下一本'} · ${esc(next.stageTitle || '')}${next.mustRead ? ' · ★ 必读' : ''}</div>
+            <div class="rm-next-title">${esc(next.title)}</div>
+            ${next.guide ? `<div class="muted">${esc(next.guide)}</div>` : ''}
+          </div>
+          <button type="button" class="btn primary sm" data-action="roadmap-open" data-key="${esc(next.key)}" ${nextBusy ? 'disabled' : ''}>${nextBusy ? '处理中…' : next.libraryId ? '继续阅读' : next.arxivId ? '导入并翻译' : '导入并阅读'}</button>
+        </div>` : ''}
+      <div class="muted">来源：<a href="${esc(data.source || 'https://github.com/devillove084/LLMZeroToHero')}" target="_blank" rel="noreferrer">LLMZeroToHero</a></div>
+    </div>`
+  const stages = filteredRoadmapStages()
+  if (stages.length === 0) {
+    list.innerHTML = '<div class="empty-hint">没有匹配的论文，换个关键词试试</div>'
+    return
+  }
+  const allStages = data.stages || []
+  list.innerHTML = stages
+    .map((stage) => {
+      const scoped = (allStages.find((item) => item.id === stage.id)?.papers || []).filter(
+        (paper) => rm.scope === 'all' || paper.mustRead,
+      )
+      const total = scoped.length
+      const read = scoped.filter((paper) => paper.status === 'read').length
+      const spct = total ? Math.round((read / total) * 100) : 0
+      const open = rm.expanded.has(stage.id) || Boolean(rm.query.trim())
+      return `
+        <section class="rm-stage">
+          <button type="button" class="rm-stage-head" data-action="roadmap-toggle" data-stage="${esc(stage.id)}" aria-expanded="${open}">
+            <span class="rm-caret">${open ? '▾' : '▸'}</span>
+            <span class="rm-stage-title">${esc(stage.title)}</span>
+            <span class="rm-stage-meta">${total} 篇 · 已读 ${read}/${total}</span>
+            <span class="rm-stage-bar"><span style="width:${spct}%"></span></span>
+          </button>
+          ${open ? `<div class="rm-stage-body">${stage.papers.map(roadmapRowHTML).join('')}</div>` : ''}
+        </section>`
+    })
+    .join('')
+}
+
+function toggleRoadmapStage(id) {
+  const rm = state.roadmap
+  if (!id) return
+  if (rm.expanded.has(id)) rm.expanded.delete(id)
+  else rm.expanded.add(id)
+  renderRoadmap()
+}
+
+async function openRoadmapPaper(key) {
+  if (!key || state.busy) return
+  const paper = findRoadmapPaper(key)
+  if (!paper) return
+  state.busy = 'roadmap:' + key
+  renderRoadmap()
+  try {
+    let id = paper.libraryId
+    if (!id) {
+      if (paper.arxivId) {
+        const value = await rpc('search.import', {
+          item: {
+            title: paper.title,
+            arxivId: paper.arxivId,
+            url: paper.url || `https://arxiv.org/abs/${paper.arxivId}`,
+            pdfUrl: `https://arxiv.org/pdf/${paper.arxivId}.pdf`,
+            year: '20' + paper.arxivId.slice(0, 2),
+          },
+          topic: paper.stageTitle || 'LLMZeroToHero',
+        })
+        id = value && value.meta && value.meta.id
+      } else {
+        const value = await rpc('roadmap.import', { keys: [paper.key] })
+        const hit = (value.items || []).find((item) => item.key === paper.key) || (value.items || [])[0]
+        id = hit && hit.id
+      }
+      await loadLibrary(true)
+    }
+    if (!id) throw new Error('没有拿到论文 id')
+    state.busy = ''
+    state.selectedPaperId = id
+    state.pdfKind = 'orig'
+    state.pdfNonce += 1
+    state.lastPdfSrc = ''
+    await setView('read')
+    await selectPaper(id)
+    const st = await ensurePdfStatus(id)
+    const needsTranslate = Boolean(paper.arxivId) && !(st && (st.mono || st.dual || st.state === 'running'))
+    if (needsTranslate) await startTranslation(id)
+  } catch (error) {
+    state.busy = ''
+    toast('打开失败：' + error.message)
+    renderRoadmap()
+  }
+}
+
+async function toggleRoadmapRead(id, next) {
+  if (!id) return
+  try {
+    await rpc('library.update', { id, patch: { status: next === 'read' ? 'read' : 'unread' } })
+    await loadLibrary(true)
+    await loadRoadmap(true)
+    renderRoadmap()
+    toast(next === 'read' ? '已标记为已读' : '已标回未读')
+  } catch (error) {
+    toast('更新状态失败：' + error.message)
+  }
+}
+
 /* ------------------------------------------------------------ 阅读 */
 
 function readSkeletonHTML() {
@@ -871,6 +1172,11 @@ function pollTranslate(id) {
     stopTranslatePoll()
     if (st.state === 'done') {
       await loadLibrary(true)
+      if (state.roadmap.loaded) {
+        loadRoadmap(true).then(() => {
+          if (state.view === 'roadmap') renderRoadmap()
+        })
+      }
       if (state.selectedPaperId === id) {
         if (st.mono) state.pdfKind = 'zh'
         else if (st.dual) state.pdfKind = 'dual'
@@ -1370,6 +1676,7 @@ function render() {
   if (!view) return
   if (state.view === 'discover') {
     state.readBuilt = false
+    state.roadmapBuilt = false
     if (!state.discoverBuilt) {
       view.innerHTML = discoverHTML()
       state.discoverBuilt = true
@@ -1380,6 +1687,16 @@ function render() {
     return
   }
   state.discoverBuilt = false
+  if (state.view === 'roadmap') {
+    state.readBuilt = false
+    if (!state.roadmapBuilt) {
+      view.innerHTML = roadmapHTML()
+      state.roadmapBuilt = true
+    }
+    renderRoadmap()
+    return
+  }
+  state.roadmapBuilt = false
   if (state.view === 'read') {
     if (!state.readBuilt) {
       view.innerHTML = readSkeletonHTML()
@@ -1406,10 +1723,18 @@ function render() {
 /* ------------------------------------------------------------ 事件委托 */
 
 document.addEventListener('click', async (event) => {
-  const target = event.target.closest('[data-nav],[data-action],[data-paper-id],[data-kind],[data-discover-mode]')
+  const target = event.target.closest('[data-nav],[data-action],[data-paper-id],[data-kind],[data-discover-mode],[data-roadmap-scope]')
   if (!target) return
   if (target.dataset.nav) {
     await setView(target.dataset.nav)
+    return
+  }
+  if (target.dataset.roadmapScope) {
+    state.roadmap.scope = target.dataset.roadmapScope === 'all' ? 'all' : 'must'
+    document.querySelectorAll('[data-roadmap-scope]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.roadmapScope === state.roadmap.scope)
+    })
+    renderRoadmap()
     return
   }
   if (target.dataset.discoverMode) {
@@ -1435,6 +1760,12 @@ document.addEventListener('click', async (event) => {
   else if (action === 'open-paper') {
     await setView('read')
     await selectPaper(target.dataset.paperId)
+  } else if (action === 'roadmap-open') await openRoadmapPaper(target.dataset.key)
+  else if (action === 'roadmap-read') await toggleRoadmapRead(target.dataset.lib, target.dataset.next)
+  else if (action === 'roadmap-toggle') toggleRoadmapStage(target.dataset.stage)
+  else if (action === 'roadmap-reload') {
+    await loadRoadmap(true)
+    renderRoadmap()
   } else if (action === 'translate') {
     if (state.selectedPaperId) await startTranslation(state.selectedPaperId, target.dataset.force === '1')
   } else if (action === 'write-deposit') {
@@ -1470,6 +1801,10 @@ document.addEventListener('input', (event) => {
   const el = event.target
   if (!el) return
   if (el.id === 'search-input') state.search.q = el.value
+  else if (el.id === 'roadmap-search') {
+    state.roadmap.query = el.value
+    renderRoadmap()
+  }
   else if (el.id === 'lib-search-input') {
     state.paperQuery = el.value
     renderLibraryList()
