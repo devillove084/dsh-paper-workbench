@@ -21,6 +21,11 @@ const args = process.argv.slice(2)
 const force = args.includes('--force')
 const limitArg = args.indexOf('--limit')
 const limit = limitArg >= 0 ? Number(args[limitArg + 1]) || 0 : 0
+const concurrencyArg = args.indexOf('--concurrency')
+const concurrency =
+  concurrencyArg >= 0 ? Math.max(1, Number(args[concurrencyArg + 1]) || 1) : 1
+// 并发 > 1 时禁用常驻 Python worker，让每次文本抽取各自起进程真正并行
+if (concurrency > 1) process.env.PB_PDF_NO_WORKER = '1'
 const progressFile = path.join(DATA_ROOT, 'dual-progress.json')
 
 function dualOrigin(meta) {
@@ -49,11 +54,20 @@ async function writeProgress() {
   await fsp.writeFile(progressFile, JSON.stringify(progress, null, 2) + '\n').catch(() => {})
 }
 
-await writeProgress()
-console.log(`[dual] targets=${progress.total} force=${force} tag=${DUAL_TAG}`)
-for (const paper of targets) {
+let writeChain = Promise.resolve()
+function queueProgress() {
+  writeChain = writeChain.then(writeProgress).catch(() => {})
+  return writeChain
+}
+
+await queueProgress()
+console.log(
+  `[dual] targets=${progress.total} force=${force} concurrency=${concurrency} tag=${DUAL_TAG}`,
+)
+
+async function runOne(paper) {
   progress.current = paper.title || paper.id
-  await writeProgress()
+  await queueProgress()
   try {
     const value = await processPaper(paper.id, { force })
     if (value.processed) progress.processed += 1
@@ -83,10 +97,23 @@ for (const paper of targets) {
     )
   }
   progress.done += 1
-  await writeProgress()
+  await queueProgress()
 }
+
+let cursor = 0
+async function worker() {
+  while (true) {
+    const index = cursor
+    cursor += 1
+    if (index >= targets.length) return
+    await runOne(targets[index])
+  }
+}
+await Promise.all(
+  Array.from({ length: Math.min(concurrency, Math.max(1, targets.length)) }, () => worker()),
+)
 progress.current = ''
-await writeProgress()
+await queueProgress()
 console.log(
   `[dual] done processed=${progress.processed} skipped=${progress.skipped} failed=${progress.failed}`,
 )
