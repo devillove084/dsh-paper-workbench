@@ -7,12 +7,21 @@ import { promises as fsp } from 'node:fs'
 import path from 'node:path'
 
 import { DUAL_TAG, rederivePaper } from '../lib/dual.js'
-import { DATA_ROOT, listPapers } from '../lib/store.js'
+import { DATA_ROOT, listPapers, paperFile } from '../lib/store.js'
 
 const progressFile = path.join(DATA_ROOT, 'dual-repair-progress.json')
-const papers = (await listPapers()).filter((paper) =>
+const allTagged = (await listPapers()).filter((paper) =>
   (paper.tags || []).includes(DUAL_TAG),
 )
+// 只修复「历史批次」：没有 dual.json 缓存（新版 processPaper 会写缓存与 outline）
+const papers = []
+for (const paper of allTagged) {
+  const hasCache = await fsp
+    .stat(paperFile(paper.id, 'dual.json'))
+    .then((stat) => stat.isFile() && stat.size > 0)
+    .catch(() => false)
+  if (!hasCache) papers.push(paper)
+}
 const progress = {
   total: papers.length,
   done: 0,
