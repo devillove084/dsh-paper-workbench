@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>论文工坊</title>
+  <link rel="stylesheet" href="/paper-workbench/loop/loop.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <strong>论文工坊</strong>
+      <span class="sub">发现 → 翻译 → 阅读 → 沉淀 → 汇总</span>
+    </div>
+    <nav id="nav" class="nav" aria-label="工作流"></nav>
+    <div class="top-actions">
+      <span id="global-status" class="muted"></span>
+      <a class="btn ghost" href="/paper-workbench/app?embed=1&native=1" target="_blank" rel="noreferrer" title="旧版完整工作台（标注 / 公式 / 引用 / OCR 等）">旧版</a>
+    </div>
+  </header>
+  <main id="view" class="view"></main>
+  <div id="modal-root"></div>
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="/paper-workbench/loop/loop.js"></script>
+</body>
+</html>
