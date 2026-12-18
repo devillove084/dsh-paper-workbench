@@ -7,12 +7,13 @@
 新版默认页面是 `/paper-workbench/loop`（DSH 侧栏「论文工作台」直接打开）：
 
 1. **发现**：Hugging Face Daily Papers 每日热门（按社区点赞排序，可切换日期，经 `hf-mirror.com`）+ arXiv / OpenAlex / Crossref / 中文学术检索，结果里一键「导入并翻译」；
+1. **路线**：LLMZeroToHero 47 篇核心必读（10 个阶段），带 arXiv 链接、导读与阶段进度；点一篇即「导入 → pdfnext 翻译 → 阅读 → 沉淀」；
 2. **翻译**：调用 PDFMathTranslate-next（`pdf2zh_next`），产出 中文单语 `pdfnext.zh.mono.pdf` 与 双语 `pdfnext.zh.dual.pdf`；
 3. **阅读**：浏览器原生 PDF 查看器（`<iframe>` + Range 请求），原文 / 中文 / 双语切换，可直接向右侧 DSH 对话提问；
 4. **沉淀**：写「一句话结论 + 核心问题 + 方法 + 我的理解 + 可复用点 + 待弄懂」，落到 `/root/study/learning/papers/notes/`，自动生成分享稿与索引；
 5. **汇总**：按周 / 月把沉淀整理成 Markdown 汇总（模型生成，失败时自动降级为结构化摘要），存到 `/root/study/learning/papers/digests/`。
 
-- 旧版完整工作台仍在 `/paper-workbench/app`（标注、公式、引用、OCR、LLMZeroToHero 经典路线、双栏 PDF 转对照等），新版右上角「旧版」可进入。
+- 旧版完整工作台仅保留 `/paper-workbench/app` 兼容访问（标注、公式、引用、OCR、双栏 PDF 转对照等），新版界面不再提供入口。
 - 保留能力：LLMZeroToHero 路线目录（只作参考清单，不再批量入库）、双栏对照转换（`lib/dual.js`）、`paper_roadmap` / `paper_deposit` agent 工具。
 - **部署修复**：允许非 loopback Host 直连访问；arXiv 下载改走 `export.arxiv.org`；修复 `assets/pdf_tool.py` 自检 f-string 语法错误。
 
