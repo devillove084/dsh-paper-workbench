@@ -6,6 +6,7 @@
 
 - **论文路线**：接入 [LLMZeroToHero](https://github.com/devillove084/LLMZeroToHero) 的 11 阶段 / 553 篇中英对照论文（47 篇 ★必读），支持按阶段查看进度、搜索筛选、一键入库（link 模式，不复制 PDF）、入库并阅读。
 - **三步学习闭环**：发现（经典主线 + arXiv/OpenAlex 检索）→ 精读（双 PDF 原文页 / 对照 / 全文导读 / 讲解本节 / 读懂检查）→ 沉淀（一句话结论 + 结构化理解 + 工作台研读笔记 → `/root/study/learning/papers`，自动生成分享稿与索引 `README.md`）。
+- **双栏 PDF 转可读对照**：对「左英右中」双栏 PDF（LLMZeroToHero / BabelDOC），自动拆出单栏英文 `paper.pdf`，并把右栏中文按页与坐标对齐写入工作台译文库；打开即进「对照」视图，无需 OCR 或重新翻译（`lib/dual.js` + `assets/pdf_tool.py dual_split`）。
 - **沉淀库**：支持复制分享稿、AI 润色分享稿、展开全文、下载 Markdown、删除，以及「已读待沉淀」列表。
 - **Agent 工具**：新增 `paper_roadmap`（路线查询/搜索/推荐下一本/按阶段入库）与 `paper_deposit`（读写沉淀）。
 - **部署修复**：允许非 loopback Host 直连访问；arXiv 下载改走 `export.arxiv.org`；修复 `assets/pdf_tool.py` 自检 f-string 语法错误。

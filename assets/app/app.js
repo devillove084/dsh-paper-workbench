@@ -2466,6 +2466,13 @@ function abortPaperWork() {
   state.chat.busy = false
 }
 
+function isDualPending(meta) {
+  const tags = (meta && meta.tags) || []
+  if (tags.includes('已转对照')) return false
+  const source = String((meta && (meta.originPath || meta.srcPath)) || '').toLowerCase()
+  return source.endsWith('.zh.dual.pdf') || source.endsWith('.dual.pdf')
+}
+
 async function openPaper(id, options = {}) {
   // 从会话记忆恢复时：页签、页码、当前节都按离开时的样子来，不重置成「对照 / 上次阅读页」
   const restore = options.session && options.session.paperId === id ? options.session : null
@@ -2483,8 +2490,21 @@ async function openPaper(id, options = {}) {
   try {
     state.busy = 'open'
     render()
-    const value = await rpc('library.get', { id })
+    let value = await rpc('library.get', { id })
     if (seq !== state.openSeq) return
+    if (!options.skipDual && isDualPending(value.meta)) {
+      state.busy = 'dual'
+      toast('正在把双栏 PDF 转为可读对照（拆分 + 对齐译文）…')
+      render()
+      try {
+        await rpc('dual.process', { id })
+        value = await rpc('library.get', { id })
+        if (seq !== state.openSeq) return
+      } catch (error) {
+        toast('双栏 PDF 转换失败，先按原 PDF 打开：' + (error.message || String(error)))
+      }
+      state.busy = 'open'
+    }
     state.current = value
     loaded = true
     state.mode = 'read'
@@ -2495,9 +2515,14 @@ async function openPaper(id, options = {}) {
     state.card = null
     state.ocr = value.ocr || null
     state.ocrBusy = ''
+    const metaTags = value.meta.tags || []
     state.tab =
       (restore && restore.tab) ||
-      ((value.meta.tags || []).includes('中英对照') ? 'page' : 'compare')
+      (metaTags.includes('已转对照')
+        ? 'compare'
+        : metaTags.includes('中英对照')
+          ? 'page'
+          : 'compare')
     state.doc = null
     state.docError = ''
     state.trans = {}
@@ -4066,6 +4091,7 @@ function renderRoadmap() {
           h('span', {}, '已读', h('b', {}, `${stats.read || 0}/${stats.total || 0}`), ` (${readPct}%)`),
           h('span', {}, '阅读中', h('b', {}, String(stats.reading || 0))),
           h('span', {}, '已入库', h('b', {}, `${stats.imported || 0}/${stats.total || 0}`)),
+          h('span', {}, '已转对照', h('b', {}, `${stats.converted || 0}/${stats.total || 0}`)),
           h('span', {}, '★ 必读', h('b', {}, `${stats.mustReadRead || 0}/${stats.mustRead || 0}`)),
         ),
         h(
@@ -4265,6 +4291,7 @@ function renderRoadmap() {
                             ? h('span', { class: 'badge' }, '目录补充')
                             : null,
                           h('span', {}, '中英对照'),
+                          paper.converted ? h('span', { class: 'badge' }, '可对照') : null,
                           paper.guide ? h('span', {}, paper.guide) : null,
                         ),
                       ),

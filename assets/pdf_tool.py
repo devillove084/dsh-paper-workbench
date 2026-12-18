@@ -1529,6 +1529,97 @@ def cmd_split(args):
                 "from": first, "to": last}
 
 
+def _dual_has_cjk(text):
+    return any("\u3400" <= ch <= "\u9fff" for ch in str(text or ""))
+
+
+def _dual_right_blocks(page, mid):
+    """抽取右栏中文块，坐标换算成左半页坐标系，供段落按 y/x 对齐。"""
+    blocks = []
+    for item in page.get_text("blocks"):
+        if len(item) < 7 or item[6] != 0:
+            continue
+        x0, y0, x1, y1 = float(item[0]), float(item[1]), float(item[2]), float(item[3])
+        if x0 < mid - 10 or (x0 + x1) / 2.0 <= mid:
+            continue
+        text = str(item[4] or "").strip()
+        if not text or text.startswith("arXiv:"):
+            continue
+        if (x1 - x0) < 50 and (y1 - y0) > 120:
+            continue
+        blocks.append({
+            "x0": round(x0 - mid, 2), "y0": round(y0, 2),
+            "x1": round(x1 - mid, 2), "y1": round(y1, 2),
+            "text": text,
+        })
+    blocks.sort(key=lambda b: (b["y0"], b["x0"]))
+    return blocks
+
+
+def cmd_dual_split(args):
+    """识别「左英右中」双栏 PDF，拆出左半单栏英文 PDF 并返回右栏中文块。"""
+    with use_doc(args) as doc:
+        if doc.page_count < 1:
+            raise ArgsError("PDF 没有页面")
+        out = str(args.get("out") or "").strip()
+        sample = list(range(min(doc.page_count, 6)))
+        landscape = 0
+        cjk_pages = 0
+        for idx in sample:
+            page = doc[idx]
+            if page.rect.width > page.rect.height:
+                landscape += 1
+            mid = page.rect.width / 2.0
+            for item in page.get_text("blocks"):
+                if len(item) < 7 or item[6] != 0:
+                    continue
+                if item[0] >= mid - 10 and _dual_has_cjk(item[4]):
+                    cjk_pages += 1
+                    break
+        threshold = max(1, len(sample) // 2)
+        if landscape < threshold or cjk_pages < threshold:
+            return {"ok": True, "dual": False, "pageCount": doc.page_count, "pages": []}
+        pages = []
+        if out:
+            target = Path(out)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_name(target.name + ".tmp")
+            dst = fitz.open()
+            try:
+                for page in doc:
+                    w, h = page.rect.width, page.rect.height
+                    mid = w / 2.0
+                    np = dst.new_page(width=mid, height=h)
+                    np.show_pdf_page(np.rect, doc, page.number, clip=fitz.Rect(0, 0, mid, h))
+                    pages.append(_dual_right_blocks(page, mid))
+                try:
+                    toc = doc.get_toc()
+                    if toc:
+                        dst.set_toc(toc)
+                except Exception:
+                    pass
+                try:
+                    dst.set_metadata(doc.metadata or {})
+                except Exception:
+                    pass
+                dst.save(str(tmp), garbage=3, deflate=True)
+            except Exception as exc:
+                raise ArgsError(f"拆分双栏 PDF 失败：{exc}") from exc
+            finally:
+                dst.close()
+            try:
+                os.replace(tmp, target)
+                _evict_cached_path(target)
+            except OSError as exc:
+                raise ArgsError(f"写入单栏 PDF 失败：{exc}") from exc
+        else:
+            for page in doc:
+                mid = page.rect.width / 2.0
+                pages.append(_dual_right_blocks(page, mid))
+        return {"ok": True, "dual": True, "pageCount": doc.page_count, "pages": pages,
+                "path": out}
+
+
 def _cell_text(value):
     """单元格文本压成「一行一行」：PDF 抽取的换行是排版换行，保留比抹平好读。"""
     raw = "" if value is None else str(value)
@@ -2625,6 +2716,7 @@ def cmd_build_bilingual_pdf(args):
 HANDLERS = {"info": cmd_info, "text": cmd_text, "outline": cmd_outline,
             "render": cmd_render, "figures": cmd_figures,
             "clip_text": cmd_clip_text, "page_lines": cmd_page_lines, "split": cmd_split,
+            "dual_split": cmd_dual_split,
             "tables": cmd_tables, "zhpdf": cmd_zhpdf,
             "build_bilingual_pdf": cmd_build_bilingual_pdf,
             "crop_region": cmd_crop_region, "page_bundle": cmd_page_bundle}
